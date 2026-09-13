@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$ROOT"
+action=${1:-help}
+if [ "$#" -gt 0 ]; then shift; fi
+case "$action" in
+  doctor)
+    "$ROOT/scripts/cargo-local" --version
+    "$ROOT/scripts/cargo-local" fmt --version
+    if command -v duckdb >/dev/null 2>&1; then duckdb --version
+    elif [ -x /opt/homebrew/bin/duckdb ]; then /opt/homebrew/bin/duckdb --version
+    else printf '%s\n' 'DuckDB CLI not found; needed only for data preparation.'; fi
+    printf '%s\n' 'No packages installed or changed. DataFusion dependencies are enabled.'
+    ;;
+  check)
+    "$ROOT/scripts/cargo-local" fmt -- --check
+    "$ROOT/scripts/cargo-local" check --offline
+    printf '%s\n' 'Compilation checked. This does not mark any exercise complete.'
+    ;;
+  cargo) exec "$ROOT/scripts/cargo-local" "$@" ;;
+  run) exec "$ROOT/scripts/cargo-local" run --offline -- "$@" ;;
+  help|--help|-h)
+    printf '%s\n' 'LearnDB: start with docs/DAY01.md' \
+      './lab doctor          inspect local tools' \
+      './lab check           formatting and offline compilation' \
+      './lab cargo <args>    use the local Rust toolchain' \
+      './lab run [args]      run your implementation offline' \
+      'Data preparation: follow data/README.md manually.'
+    ;;
+  *) printf '%s\n' "Unknown command: $action" >&2; exit 2 ;;
+esac

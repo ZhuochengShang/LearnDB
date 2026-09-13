@@ -1,0 +1,6 @@
+-- Day 6: implement TPC-H Q18 from its specification.
+-- Find orders with total lineitem quantity > 300.
+-- Join qualifying orders to customer and lineitem, then aggregate.
+-- Use the standard output columns, ordering and LIMIT 100.
+-- Explain the difference between filtering rows and filtering groups.
+-- TODO: SQL here.

@@ -1,0 +1,7 @@
+-- Day 1: write this query yourself.
+-- Inner join customer.c_custkey = orders.o_custkey.
+-- Group by c_mktsegment; output order_count and total_order_value.
+-- Count joined rows and sum o_totalprice.
+-- Sort total_order_value descending, then c_mktsegment ascending.
+-- Predict: repeated customers, unmatched rows, hash-table build side.
+-- TODO: SQL here.

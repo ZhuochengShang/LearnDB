@@ -1,0 +1,7 @@
+-- Day 6: implement TPC-H Q1 from its specification.
+-- Group lineitem by l_returnflag and l_linestatus.
+-- Ship-date cutoff: DATE '1998-12-01' minus 90 days.
+-- Include standard sums, averages and count; preserve decimal semantics.
+-- Check standard text via DuckDB tpch_queries() only after your attempt.
+-- Record exact SQL, data version, correctness check and timing scope.
+-- TODO: SQL here.

@@ -1,0 +1,9 @@
+/target/
+/data/*
+!/data/README.md
+/results/*
+!/results/README.md
+.DS_Store
+.env
+.env.*
+!.env.example

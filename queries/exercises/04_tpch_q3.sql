@@ -1,0 +1,6 @@
+-- Day 6: implement TPC-H Q3 from its specification.
+-- customer, orders, lineitem; segment BUILDING; date 1995-03-15.
+-- Orders before date, shipments after date; discounted lineitem revenue.
+-- Group/order/limit according to the standard query; reason about ties.
+-- Compare physical plan and actual cardinalities with your prediction.
+-- TODO: SQL here.

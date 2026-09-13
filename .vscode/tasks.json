@@ -1,0 +1,22 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "LearnDB: build",
+      "type": "process",
+      "command": "${workspaceFolder}/lab",
+      "args": ["cargo", "build"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "LearnDB: check",
+      "type": "process",
+      "command": "${workspaceFolder}/lab",
+      "args": ["check"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"]
+    }
+  ]
+}

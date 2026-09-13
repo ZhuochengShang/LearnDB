@@ -1,0 +1,52 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "LearnDB: run query",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/learndb",
+      "args": [
+        "queries/exercises/01_orders_aggregate.sql"
+      ],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "LearnDB: build"
+    },
+    {
+      "name": "LearnDB: explain query",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/learndb",
+      "args": [
+        "queries/exercises/01_orders_aggregate.sql",
+        "--explain"
+      ],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "LearnDB: build"
+    },
+    {
+      "name": "LearnDB: stages sequential",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/learndb",
+      "args": [
+        "stages"
+      ],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "LearnDB: build"
+    },
+    {
+      "name": "LearnDB: stages concurrent",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/learndb",
+      "args": [
+        "stages",
+        "--workers",
+        "2"
+      ],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "LearnDB: build"
+    }
+  ]
+}

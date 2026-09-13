@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+# Process-local PATH only; no shell profile edits or toolchain installation.
+if [ -n "${LEARNDB_RUST_BIN:-}" ]; then
+  tool_bin=$LEARNDB_RUST_BIN
+elif command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
+  exec cargo "$@"
+elif [ -x "$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo" ]; then
+  tool_bin="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin"
+elif [ -x "$HOME/.rustup/toolchains/stable-x86_64-apple-darwin/bin/cargo" ]; then
+  tool_bin="$HOME/.rustup/toolchains/stable-x86_64-apple-darwin/bin"
+else
+  printf '%s\n' 'Rust toolchain not found. Set LEARNDB_RUST_BIN to its bin directory.' >&2
+  exit 1
+fi
+if [ ! -x "$tool_bin/cargo" ] || [ ! -x "$tool_bin/rustc" ]; then
+  printf '%s\n' "Invalid Rust toolchain directory: $tool_bin" >&2
+  exit 1
+fi
+PATH="$tool_bin:$PATH"
+export PATH
+exec "$tool_bin/cargo" "$@"
