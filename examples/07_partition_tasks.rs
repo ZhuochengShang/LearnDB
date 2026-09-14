@@ -1,26 +1,36 @@
+// Step 07: describe partition tasks before executing them sequentially.
+// Includes the optional observer used in the working example.
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::pretty::print_batches;
 use datafusion::physical_plan::{common, displayable};
 use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 use std::collections::HashMap;
-// let task = Task {
-//     id: 0,
-//     path: String::from("data/tpch/orders.parquet"),
-// };
-struct Task {
+
+#[path = "support/monitor.rs"]
+mod monitor;
+use monitor::RunMonitor;
+
+struct QueryRequest {
     id: usize,
-    path: String, // file path, task response
+    path: String,
     sql: String,
 }
 
-struct TaskResult {
-    task_id: usize,
+struct QueryResult {
+    query_id: usize,
     batches: Vec<RecordBatch>,
 }
 
-fn inspect_task(task: &Task) {
-    println!("Task ID: {}", task.id);
-    println!("Input file: {}", task.path);
+struct PartitionTask {
+    query_id: usize,
+    task_id: usize,
+    stage_id: usize,
+    partition_id: usize,
+}
+
+fn inspect_query(request: &QueryRequest) {
+    println!("Query ID: {}", request.id);
+    println!("Input file: {}", request.path);
 }
 
 fn inspect_memory(memory: &HashMap<(usize, usize), Vec<RecordBatch>>) -> anyhow::Result<()> {
@@ -64,7 +74,10 @@ fn inspect_memory(memory: &HashMap<(usize, usize), Vec<RecordBatch>>) -> anyhow:
     Ok(())
 }
 
-async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
+async fn execute_query(
+    request: &QueryRequest,
+    monitor: &mut RunMonitor,
+) -> anyhow::Result<Vec<RecordBatch>> {
     let mut config = SessionConfig::new();
     // Dynamic join filtering waits for other output partitions in this version.
     // Disable it while learning to consume partitions one at a time.
@@ -79,7 +92,7 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
         .enable_file_stream_work_stealing = false;
     let ctx = SessionContext::new_with_config(config);
 
-    ctx.register_parquet("input_data", &task.path, ParquetReadOptions::default())
+    ctx.register_parquet("input_data", &request.path, ParquetReadOptions::default())
         .await?;
 
     ctx.register_parquet(
@@ -89,19 +102,20 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
     )
     .await?;
 
-    let df = ctx.sql(&task.sql).await?;
-    println!("Task {}: logical plan", task.id);
+    let df = ctx.sql(&request.sql).await?;
+    println!("Query {}: logical plan", request.id);
     println!("{}", df.logical_plan().display_indent());
     println!("---------");
 
     let optimized_plan = df.clone().into_optimized_plan()?;
-    println!("Task {}: optimized logical plan", task.id);
+    println!("Query {}: optimized logical plan", request.id);
     println!("{}", optimized_plan.display_indent());
     println!("---------");
 
     let physical_plan = df.create_physical_plan().await?;
-    println!("Task {}: physical plan", task.id);
+    println!("Query {}: physical plan", request.id);
     println!("{}", displayable(physical_plan.as_ref()).indent(true));
+    monitor.planned(physical_plan.as_ref());
 
     // Step A: inspect the root operator's output partitions.
     let partition_count = physical_plan
@@ -115,14 +129,31 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
 
     // This is an exercise label; the plan has not been split into stages yet.
     let stage_id = 0;
+    let mut tasks: Vec<PartitionTask> = Vec::new();
+    for partition_id in 0..partition_count {
+        tasks.push(PartitionTask {
+            query_id: request.id,
+            task_id: partition_id,
+            stage_id,
+            partition_id,
+        });
+    }
+
     let task_ctx = ctx.task_ctx();
 
     // Run partitions sequentially for this CollectLeft join example.
-    for partition_id in 0..partition_count {
-        println!("Running partition {partition_id}");
+    for task in &tasks {
+        let partition_id = task.partition_id;
+        let stage_id = task.stage_id;
+        println!(
+            "Query {}: Running task {}, stage {}, partition {}",
+            task.query_id, task.task_id, task.stage_id, task.partition_id
+        );
+        monitor.start_partition(partition_id);
 
         let stream = physical_plan.execute(partition_id, task_ctx.clone())?;
         let batches = common::collect(stream).await?;
+        monitor.collected(partition_id, &batches);
 
         let mut row_count: usize = 0;
         for batch in &batches {
@@ -136,6 +167,11 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
 
         // Move the batches into the store without cloning their data.
         memory.insert((stage_id, partition_id), batches);
+        monitor.stored(
+            partition_id,
+            &memory[&(stage_id, partition_id)],
+            memory.len(),
+        );
     }
 
     println!("Stored blocks: {}", memory.len());
@@ -152,7 +188,9 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
             batches.len(),
             memory.len()
         );
+        let output_start = output.len();
         output.extend(batches);
+        monitor.transferred(partition_id, memory.len(), &output[output_start..]);
     }
 
     println!("Stored blocks after transfer: {}", memory.len());
@@ -161,7 +199,20 @@ async fn execute_task(task: &Task) -> anyhow::Result<Vec<RecordBatch>> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let tasks = vec![Task {
+    let mut monitor_enabled = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--monitor" => monitor_enabled = true,
+            "--help" | "-h" => {
+                println!("Usage: cargo run --example 07_partition_tasks -- [--monitor]");
+                println!("--monitor writes an offline run explorer to results/monitor/index.html");
+                return Ok(());
+            }
+            _ => anyhow::bail!("Unknown option: {arg}. Expected --monitor or --help."),
+        }
+    }
+
+    let requests = vec![QueryRequest {
         id: 1,
         path: String::from("data/tpch/orders.parquet"),
         sql: String::from(
@@ -173,22 +224,28 @@ async fn main() -> anyhow::Result<()> {
         ),
     }];
 
-    let mut results: Vec<TaskResult> = Vec::new();
+    let mut results: Vec<QueryResult> = Vec::new();
 
-    for task in &tasks {
-        inspect_task(task);
+    for request in &requests {
+        inspect_query(request);
 
-        let batches = execute_task(task).await?;
+        let mut monitor = RunMonitor::new(monitor_enabled, request.id, &request.sql);
+        let execution = execute_query(request, &mut monitor).await;
+        monitor.finish(execution.as_ref().err().map(|error| format!("{error:#}")));
+        if let Some(path) = monitor.write_report()? {
+            println!("Monitor report: {}", path.display());
+        }
+        let batches = execution?;
 
-        results.push(TaskResult {
-            task_id: task.id,
+        results.push(QueryResult {
+            query_id: request.id,
             batches,
         });
     }
 
-    println!("All tasks completed.");
+    println!("All queries completed.");
     for result in &results {
-        println!("Result for task {}:", result.task_id);
+        println!("Result for query {}:", result.query_id);
         let mut row_count: usize = 0;
         for batch in &result.batches {
             row_count += batch.num_rows();

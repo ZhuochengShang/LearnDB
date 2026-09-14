@@ -20,12 +20,23 @@ case "$action" in
     ;;
   cargo) exec "$ROOT/scripts/cargo-local" "$@" ;;
   run) exec "$ROOT/scripts/cargo-local" run --offline -- "$@" ;;
+  current) exec "$ROOT/scripts/cargo-local" run --locked --offline --example current -- "$@" ;;
+  monitor)
+    if [ "${1:-}" = "--live" ]; then
+      shift
+      exec python3 "$ROOT/scripts/monitor_server.py" "$@"
+    fi
+    exec "$ROOT/scripts/cargo-local" run --locked --offline --example current -- --monitor "$@"
+    ;;
   help|--help|-h)
     printf '%s\n' 'LearnDB: start with docs/DAY01.md' \
       './lab doctor          inspect local tools' \
       './lab check           formatting and offline compilation' \
       './lab cargo <args>    use the local Rust toolchain' \
       './lab run [args]      run your implementation offline' \
+      './lab current         run the current partition and memory example' \
+      './lab monitor         run the partition example and write an offline HTML report' \
+      './lab monitor --live  open a local live monitor at http://127.0.0.1:8765' \
       'Data preparation: follow data/README.md manually.'
     ;;
   *) printf '%s\n' "Unknown command: $action" >&2; exit 2 ;;

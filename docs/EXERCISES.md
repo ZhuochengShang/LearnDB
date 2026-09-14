@@ -4,7 +4,7 @@
 
 Day 1 自己写 SQL、参数/文件读取、SessionContext、Parquet 注册、查询执行和 EXPLAIN。Day 8 后再创建 scheduler/shuffle 模块，Day 15 后再创建 storage 模块。当前只有一个 crate，避免提前搭大量空接口。
 
-准备好的部分是 launcher、数据准备 SQL、学习计划和笔记模板。没有隐藏的完整参考实现，也没有自动打勾逻辑。
+准备好的部分是 launcher、数据准备 SQL、学习计划和笔记模板。已学内容现已整理成公开可见的 [八个完整教学版本](../examples/README.md)，供运行、比较与回顾；它们不是未来任务的隐藏答案，也不会自动勾选学习完成状态。
 
 当前 CLI 示例（从项目根目录运行；仅注册 orders）：
 

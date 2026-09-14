@@ -7,5 +7,10 @@ publish = false
 [dependencies]
 # Query planning and execution for the learning examples.
 datafusion = "=55.0.0"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 anyhow = "1"
+
+[dev-dependencies]
+futures = "0.3"
+# Offline HTML reports for the learning example.
+serde_json = "1"

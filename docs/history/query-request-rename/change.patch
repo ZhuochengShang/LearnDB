@@ -1,0 +1,122 @@
+--- before/examples/01_task.rs
++++ after/examples/01_task.rs
+@@ -8,20 +8,20 @@
+ mod monitor;
+ use monitor::RunMonitor;
+ 
+-struct Task {
++struct QueryRequest {
+     id: usize,
+     path: String,
+     sql: String,
+ }
+ 
+-struct TaskResult {
+-    task_id: usize,
++struct QueryResult {
++    query_id: usize,
+     batches: Vec<RecordBatch>,
+ }
+ 
+-fn inspect_task(task: &Task) {
+-    println!("Task ID: {}", task.id);
+-    println!("Input file: {}", task.path);
++fn inspect_query(request: &QueryRequest) {
++    println!("Query ID: {}", request.id);
++    println!("Input file: {}", request.path);
+ }
+ 
+ fn inspect_memory(memory: &HashMap<(usize, usize), Vec<RecordBatch>>) -> anyhow::Result<()> {
+@@ -65,7 +65,10 @@
+     Ok(())
+ }
+ 
+-async fn execute_task(task: &Task, monitor: &mut RunMonitor) -> anyhow::Result<Vec<RecordBatch>> {
++async fn execute_query(
++    request: &QueryRequest,
++    monitor: &mut RunMonitor,
++) -> anyhow::Result<Vec<RecordBatch>> {
+     let mut config = SessionConfig::new();
+     // Dynamic join filtering waits for other output partitions in this version.
+     // Disable it while learning to consume partitions one at a time.
+@@ -80,7 +83,7 @@
+         .enable_file_stream_work_stealing = false;
+     let ctx = SessionContext::new_with_config(config);
+ 
+-    ctx.register_parquet("input_data", &task.path, ParquetReadOptions::default())
++    ctx.register_parquet("input_data", &request.path, ParquetReadOptions::default())
+         .await?;
+ 
+     ctx.register_parquet(
+@@ -90,18 +93,18 @@
+     )
+     .await?;
+ 
+-    let df = ctx.sql(&task.sql).await?;
+-    println!("Task {}: logical plan", task.id);
++    let df = ctx.sql(&request.sql).await?;
++    println!("Query {}: logical plan", request.id);
+     println!("{}", df.logical_plan().display_indent());
+     println!("---------");
+ 
+     let optimized_plan = df.clone().into_optimized_plan()?;
+-    println!("Task {}: optimized logical plan", task.id);
++    println!("Query {}: optimized logical plan", request.id);
+     println!("{}", optimized_plan.display_indent());
+     println!("---------");
+ 
+     let physical_plan = df.create_physical_plan().await?;
+-    println!("Task {}: physical plan", task.id);
++    println!("Query {}: physical plan", request.id);
+     println!("{}", displayable(physical_plan.as_ref()).indent(true));
+     monitor.planned(physical_plan.as_ref());
+ 
+@@ -185,7 +188,7 @@
+         }
+     }
+ 
+-    let tasks = vec![Task {
++    let requests = vec![QueryRequest {
+         id: 1,
+         path: String::from("data/tpch/orders.parquet"),
+         sql: String::from(
+@@ -197,28 +200,28 @@
+         ),
+     }];
+ 
+-    let mut results: Vec<TaskResult> = Vec::new();
+-
+-    for task in &tasks {
+-        inspect_task(task);
+-
+-        let mut monitor = RunMonitor::new(monitor_enabled, task.id, &task.sql);
+-        let execution = execute_task(task, &mut monitor).await;
++    let mut results: Vec<QueryResult> = Vec::new();
++
++    for request in &requests {
++        inspect_query(request);
++
++        let mut monitor = RunMonitor::new(monitor_enabled, request.id, &request.sql);
++        let execution = execute_query(request, &mut monitor).await;
+         monitor.finish(execution.as_ref().err().map(|error| format!("{error:#}")));
+         if let Some(path) = monitor.write_report()? {
+             println!("Monitor report: {}", path.display());
+         }
+         let batches = execution?;
+ 
+-        results.push(TaskResult {
+-            task_id: task.id,
++        results.push(QueryResult {
++            query_id: request.id,
+             batches,
+         });
+     }
+ 
+-    println!("All tasks completed.");
++    println!("All queries completed.");
+     for result in &results {
+-        println!("Result for task {}:", result.task_id);
++        println!("Result for query {}:", result.query_id);
+         let mut row_count: usize = 0;
+         for batch in &result.batches {
+             row_count += batch.num_rows();

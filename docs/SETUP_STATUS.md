@@ -1,6 +1,6 @@
 # 骨架检查记录 — 2026-09-12
 
-> 下方为初始搭建历史，不代表当前功能。当前实现以 [README](../README.md) 和 [01_task](../examples/01_task.rs) 为准：已启用 DataFusion，支持分区执行、结果存储检查、SQL runner 和独立 Stage COUNT 练习。
+> 下方为初始搭建历史，不代表当前功能。当前实现以 [README](../README.md) 和 [current](../examples/current.rs) 为准：已启用 DataFusion，支持分区执行、结果存储检查、SQL runner 和独立 Stage COUNT 练习。
 
 - `./lab doctor`：cargo 1.97.1、rustfmt 1.9.0、DuckDB 1.5.5 可调用。
 - `./lab check`：格式与离线 Cargo 编译检查通过。

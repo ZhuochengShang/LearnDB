@@ -1824,6 +1824,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "datafusion",
+ "futures",
+ "serde_json",
  "tokio",
 ]
 

@@ -5,7 +5,7 @@
 | 天数 | 问题与入口 | 阅读产物 |
 |---|---|---|
 | 1–2 | [DataFusion 55 API](https://docs.rs/datafusion/55.0.0/datafusion/)：搜索 SessionContext、DataFrame；从 API 的 Source 链接进入 | 标出规划和执行的边界 |
-| 2 | [当前计划打印示例](../examples/01_task.rs) | SQL → logical → physical 的对照 |
+| 2 | [当前计划打印示例](../examples/current.rs) | SQL → logical → physical 的对照 |
 | 3 | 在 DataFusion API 搜索 HashJoinExec；对照当前示例 | 哪边 build/probe，何时保留状态 |
 | 4–5 | DataFusion re-export 的 Arrow、MemoryPool、RuntimeEnv；[Rust ownership](https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html) | batch/buffer 生命周期、预算释放点 |
 | 8–9 | [coordinator.rs](../src/coordinator.rs)、[worker.rs](../src/worker.rs)、[Stage 练习](STAGES_COUNT.md) | 固定 query、worker 边界及其局限 |
