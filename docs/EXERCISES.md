@@ -2,7 +2,7 @@
 
 ## 你写什么
 
-Day 1 自己写 SQL、参数/文件读取、SessionContext、Parquet 注册、查询执行和 EXPLAIN。Day 8 后再创建 scheduler/shuffle 模块，Day 15 后再创建 storage 模块。当前只有一个 crate，避免提前搭大量空接口。
+Day 1 自己写 SQL、参数/文件读取、SessionContext、Parquet 注册、查询执行和 EXPLAIN。当前学习顺序以 [ROADMAP](../ROADMAP.md) 的 M1–M8 为准。按你的明确要求，现已建立 [A–G 组件骨架](../src/README.md)，便于追踪和添加功能；核心函数仍由你逐步实现。保持一个 crate，骨架文件不代表练习已经完成；storage/OCC 仍为可选支线。
 
 准备好的部分是 launcher、数据准备 SQL、学习计划和笔记模板。已学内容现已整理成公开可见的 [八个完整教学版本](../examples/README.md)，供运行、比较与回顾；它们不是未来任务的隐藏答案，也不会自动勾选学习完成状态。
 

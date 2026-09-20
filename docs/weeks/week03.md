@@ -1,5 +1,9 @@
 # Week 3：Storage 与 transactions，22 小时
 
+> Historical exercise bank (2026-09-19): follow [the active roadmap](../../ROADMAP.md) for order and scope. These day numbers are not current progress. Storage and AI implementation are optional branches.
+
+**PhD study materials:** [研究计划 · Unit E](../PHD_STUDY_PLAN.md)。ARIES 选读 → LSM-tree → Kung–Robinson OCC。重点产物是崩溃状态矩阵、恢复假设、事务依赖图与受限协议的正确性论证。 阅读纳入已有时间预算。使用 [paper-review template](../../notes/PAPER_REVIEW_TEMPLATE.md) 留下论文批评与实验设计。
+
 目标：用小 KV 数据理解恢复与版本；mini-LSM 和 snapshot/OCC 各有独立测试，不接进 Parquet query runner。
 
 | Day / 时间 | 概念与动手 | 留下的证据 | 口述问题 |

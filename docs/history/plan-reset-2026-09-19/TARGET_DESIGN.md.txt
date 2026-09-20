@@ -1,0 +1,232 @@
+# LearnDB target architecture and project layout
+
+Design proposal, 2026-09-19. This document describes future implementation; it does not mark features complete. Code inspection confirms that `11_batch_channel.rs` is still a scaffold. The [September 18 checkpoint](../notes/RESUME_2026-09-18.md) contains the last runtime verification; those checks were not rerun for this documentation update.
+
+## What we are building
+
+The long-term vision is a **small, inspectable analytical database in Rust**, using DataFusion for SQL planning and relational operators, Arrow for batches, and LearnDB code for execution policy, resource ownership, exchange, recovery experiments, and optimization verification.
+
+There are two useful finish lines:
+
+| Finish line | What it includes | Scope |
+|---|---|---|
+| Learning-project target | An analytical execution path; a fixed staged query with local exchange and retries; independent storage/transaction labs; an execution explorer; a reproducible optimization experiment | Builds on the existing 88-hour first-pass roadmap, with optional features completed as time allows |
+| Unified database extension | Persistent catalog, committed storage snapshots exposed to SQL scans, a write/transaction API, and a consistent recovery contract | A later integration phase; not promised within the current roadmap |
+
+Remote workers are a further extension after local correctness. A single-machine system is already substantial: do not add networking solely to make the diagram look complete. No throughput or latency service-level target is established yet; first preserve correctness and characterize resource use on the recorded local workload.
+
+## The whole picture: learning-project target
+
+Solid arrows show intended data/control relationships, not implementation status. The two storage experiments remain independently runnable in this target.
+
+```mermaid
+flowchart TB
+    CLI["CLI / Rust API"] --> Q["Query session + table registration"]
+    Q --> DF["DataFusion: SQL → logical → physical plan"]
+    DF --> E["LearnDB execution coordinator"]
+    FIX["Explicit stage plan for one supported query"] --> E
+    E --> W["Local workers: poll partition streams"]
+    P[("Parquet input")] --> W
+    W --> B["Bounded Arrow batch channels"]
+    B --> OUT["Result sink / staged attempt output"]
+    OUT --> RESULT["Result + completion status"]
+    OUT --> EX["Published Arrow IPC exchange blocks"]
+    EX --> DOWN["Downstream stage after publication barrier"]
+    DOWN --> FINAL["Final result sink"]
+    FINAL --> RESULT
+    MEM["Reservations + resource limits"] -.-> W
+    MEM -.-> OUT
+    E -.-> OBS["Execution events + explorer"]
+    OUT -.-> OBS
+    OBS --> V["Experiment runner + correctness verifier"]
+    V -. "approved trial configuration" .-> E
+    KV["Independent KV lab: WAL → MemTable → SST"]
+    TX["Independent transaction lab: snapshots + OCC"]
+```
+
+The diagram has two execution modes. For ordinary supported SQL, DataFusion supplies the complete plan. For the stage/shuffle lesson, LearnDB uses an explicit recipe for one fixed query and constructs local work for each stage. The fixed recipe does not automatically cut every arbitrary DataFusion plan into distributed stages. Stage boundaries are explicit publication/dependency choices; they cannot be inferred merely by spotting every blocking operator.
+
+The current `MemoryStore` is a map of finished partition outputs. Its future replacement has two distinct responsibilities: a **result sink** for final consumption and an **exchange store** for data that a later stage needs. A stream, a reusable published block, and durable table storage have different lifetimes.
+
+## Next design: stream batches, then extract the coordinator
+
+Today the outer execution path is:
+
+```text
+Worker polls a DataFusion stream
+    → collect every batch for the partition
+    → return Vec<RecordBatch>
+    → store completed partitions
+    → transfer everything into QueryResult
+```
+
+DataFusion already yields batches internally. The next lesson makes that behavior visible across LearnDB's own worker/consumer boundary. The official [DataFusion provider guide](https://datafusion.apache.org/library-user-guide/custom-table-providers.html) distinguishes table providers, physical plans, and execution streams; the [Tokio channel guide](https://tokio.rs/tokio/tutorial/channels) explains bounded asynchronous transfer. Use the installed versions in the [study plan](PHD_STUDY_PLAN.md) for API details, because the online guides advance independently.
+
+### Exercise 11: one producer, one consumer
+
+```mermaid
+flowchart LR
+    P["orders Parquet"] --> W["Producer: read one batch"]
+    W --> C["Channel: capacity 2"]
+    C --> S["Slow consumer: count, then release"]
+    S --> R["150,000 rows + clean completion"]
+```
+
+Keep the message type as `RecordBatch` for this isolated lesson. Do not introduce all the future engine types yet. The producer awaits each send before fetching its next application batch; the consumer incrementally counts without accumulating a result vector. Queue capacity limits queued messages, not all engine memory.
+
+Acceptance: 150,000 rows, visible waiting when the consumer is paused, no retained result history, and termination after all senders are dropped. Add a receiver-shutdown case. Study Unit B: SEDA, Arrow ownership, channel contracts, and the conditional `K + P + C` handle bound.
+
+### Exercise 12: coordinated task execution and batch delivery
+
+Move scheduling out of `main` / `execute_query` into a coordinator. Use two concurrent paths:
+
+```text
+Control: coordinator → dispatch/cancel → worker → TaskOutcome
+Data:    worker → bounded BatchEnvelope channel → result/exchange sink
+```
+
+The coordinator must poll completion and consume batches while workers run. **Waiting for every worker to finish before reading a bounded result channel can deadlock:** workers may be waiting for the consumer to free channel capacity. A coordinator event loop can select among incoming batches, task completion, and cancellation. If the sink becomes a separate task, its failure must propagate back and close/cancel producers.
+
+Proposed concepts to introduce only as needed:
+
+| Concept | Responsibility |
+|---|---|
+| `ExecutionOptions` | Worker count, channel capacity, batch size; later application reservation budget and deadline |
+| `TaskKey` | Query, stage, partition identity for one logical task |
+| `AttemptId` | Identifies a particular execution of that task; added with retries |
+| `BatchEnvelope` | Task/attempt identity, per-attempt sequence number, owned batch |
+| `TaskOutcome` | Task identity, success/error, final batch/row counts; no full batch vector |
+| `ResultSink` | Incrementally count, display, or write results according to the output contract |
+| `RunReport` | Terminal query status and observed metrics, separate from the batch stream |
+
+Channel closure is not enough to declare query success. Require all task outcomes to succeed and every expected batch to reach the sink. Separate completion and batch paths can be observed in different orders: a worker's completion may be received before its queued batches have been consumed. Retain final counts and reconcile sequence numbers, including zero-batch tasks. Drop the coordinator's unused sender clone after dispatch setup so the channel can close.
+
+For the first integrated version, execution errors fail the whole query; do not silently retry after emitting partial user-visible results. Clearly distinguish partial streaming output from successful completion. Collecting into a `Vec` remains an explicit small-result teaching mode, subject to its own limit, rather than the default memory-control mechanism.
+
+## The later correctness boundaries
+
+### Cancellation and retries
+
+Exercise 13 observes errors, requests cancellation, closes producer/consumer paths as appropriate, waits for task termination, and releases query-owned state. Tokio's installed `JoinSet::abort_all` requests aborts but does not itself drain completions. Synchronous blocking work also needs an explicit cancellation strategy if later introduced.
+
+Exercise 14 stages each attempt's output privately. A publication record selects exactly one accepted attempt for `(query, stage, partition)` only after its full output has been received and finalized. Older or duplicate attempts cannot publish or contribute again. The stage barrier waits for published output for every required task.
+
+For the small initial retry fixture, enforce a bounded in-memory staging budget and fail when exceeded. Add disk-backed attempt blocks for larger results later. Merely writing a file does not define crash durability: an in-process publication guarantee and a crash-recoverable manifest are different milestones.
+
+Retries of immutable, reproducible input tasks can be supported by these rules. They do not supply exactly-once external side effects. Final user-visible output should be streamed from a completed query result manifest if transparent retries are required; early interactive previews need a separate provisional-result contract.
+
+### Memory and exchange
+
+Exercise 15 adds reservations with a declared accounting scope. Keep DataFusion operator reservations, application batches, and estimates/RSS distinct. Reserving after allocating a batch does not impose a hard peak-process-memory limit. Release or transfer the reservation with its owned data, including on every error path. Spill remains optional until its publication and cleanup semantics exist.
+
+Exercises 16–17 introduce an explicit stage DAG and partition exchange. An exchange block needs a query/stage/producer-partition/attempt/destination-partition identity, schema, and completeness metadata. Both sides of a hash join must use compatible key encoding and partitioning. Downstream tasks read only the committed attempt's blocks. Use a small fixture with duplicate keys and validate the complete output multiset.
+
+Start with stage barriers and local Arrow IPC files. Pipelined multi-stage execution and a generic stage planner are later tradeoffs, not prerequisites for the first shuffle lesson. Account separately for temporary exchange files and durable database files.
+
+## What a finished demonstration looks like
+
+The following are target user flows; they are not claims that new commands already exist.
+
+1. **Explain and run a query:** choose SQL/data, inspect logical and physical plans, run, and see typed results plus an explicit success/failure status.
+2. **Inspect execution:** a run explorer shows ready/running/completed tasks, queue behavior, attempt IDs, declared memory accounting, and the actual observed timeline. The current explorer is a starting point; its known concurrent timing limitation must be addressed before timing claims.
+3. **Exercise failure:** inject one failed partition, inspect its rejected private output and successful retry, and verify that downstream results contain no duplicated contribution.
+4. **Exercise persistence:** separately write/update/delete KV data, restart, and verify acknowledged writes. Run a snapshot/OCC conflict example and explain its isolation contract.
+5. **Defend an optimization:** run a baseline and one candidate under equal conditions; reject wrong answers first, then evaluate all timing samples and regressions. Save the reproduction record.
+
+The optimization controller is outside the query hot path initially. It proposes a configuration for a trial; the executor validates allowed parameters and the verifier decides whether to accept it. A live LLM can be added later behind that same constrained interface.
+
+## Proposed final module layout
+
+This is a **destination layout**, not today's tree and not a request to create empty modules now. Keep one Rust crate until real deployment or dependency boundaries justify multiple crates. `src/lib.rs` and the nested modules below are proposed; today's `src/` consists of `main.rs`, `query.rs`, `coordinator.rs`, `worker.rs`, and `task.rs`.
+
+```text
+/Users/clockorangezoe/Desktop/Interview/LearnDB/
+├── Cargo.toml / Cargo.lock
+├── src/
+│   ├── main.rs                    CLI routing
+│   ├── lib.rs                     Shared library entry points
+│   ├── query/
+│   │   ├── session.rs             Query identity, registered tables, options
+│   │   └── planning.rs            DataFusion planning and explain
+│   ├── execution/
+│   │   ├── coordinator.rs         Dispatch, events, cancellation, completion
+│   │   ├── worker.rs              Poll an assigned partition; send batches
+│   │   ├── task.rs                Logical task and attempt identities
+│   │   ├── stage.rs               Explicit DAG and readiness/barriers
+│   │   └── result.rs              Result sink, stream status, run report
+│   ├── exchange/
+│   │   ├── channel.rs             Bounded batch transport
+│   │   ├── store.rs               Private attempt blocks and publication
+│   │   └── shuffle.rs             Hash destinations and Arrow IPC
+│   ├── memory/
+│   │   └── budget.rs              Reservation ownership and limits
+│   ├── observability/
+│   │   ├── events.rs              Typed, query-scoped execution events
+│   │   └── metrics.rs             Clearly defined measured quantities
+│   ├── optimization/
+│   │   ├── proposal.rs            Allowed configuration actions and rules
+│   │   ├── experiment.rs          Baseline/candidate execution
+│   │   └── verify.rs              Result oracle and measured acceptance
+│   └── labs/
+│       ├── count.rs               Preserve today's separate COUNT demo
+│       ├── kv/                    WAL, MemTable, SST; compaction optional
+│       └── transactions/          Snapshot manifest + small OCC protocol
+├── examples/                      Preserve numbered learning checkpoints
+├── tests/                         Semantic, failure, and recovery cases
+│   └── fixtures/                  Tiny duplicate/null/skew/crash inputs
+├── benches/                       Repeatable measurements when meaningful
+├── queries/                       SQL workloads
+├── monitor/                       Existing explorer, extended incrementally
+├── scripts/                       Data preparation and evidence helpers
+├── docs/                          Design, study material, reproduction guide
+├── notes/                         Predictions, paper reviews, observations
+├── data/                          Generated inputs; ignored by Git
+└── results/                       Runs, exchange data, reports; ignored by Git
+```
+
+When implementation starts moving into `src/`, ordinary dependencies used by that code must move out of `[dev-dependencies]` where applicable. For example, `futures` is currently an example dependency. Do this as part of the corresponding extraction, not as a speculative dependency change.
+
+The current top-level `src/coordinator.rs` is the separate COUNT coordinator. Preserve it as a runnable lab during extraction; do not mistake it for the new general execution coordinator. Keep historical examples readable and avoid turning every old learning checkpoint into a thin wrapper that loses its teaching value.
+
+## How the unified database would extend that layout
+
+```mermaid
+flowchart TB
+    READ["SQL read"] --> CAT["Persistent catalog + snapshot selection"]
+    CAT --> PROVIDER["Custom DataFusion table provider"]
+    PROVIDER --> DF["DataFusion plan + LearnDB execution"]
+    DF --> RESULT["Arrow result stream"]
+    WRITE["Write API / later SQL writes"] --> TX["Transaction manager: validate + publish"]
+    TX --> STORE["Durable storage: WAL, MemTable, SST, manifest"]
+    STORE --> SNAP["Committed readable snapshot"]
+    SNAP --> PROVIDER
+    TX --> CAT
+```
+
+The storage arrow is a new integration project. A KV store does not automatically become a SQL table. Define row/schema encoding, scan ordering, key/version semantics, delete visibility, and reader snapshot lifetime; then expose a read-only committed snapshot through a DataFusion table provider. The [official extension guide](https://datafusion.apache.org/library-user-guide/custom-table-providers.html) provides the integration point, not the database's transaction guarantees.
+
+A sensible integration sequence is:
+
+1. Stabilize the independently tested storage and transaction contracts.
+2. Define a typed table schema and consistent snapshot scan; add `storage/`, `catalog/`, and `transactions/` only when promoting those mechanisms out of `labs/`.
+3. Add a read-only table provider adapter under `query/` and compare SQL results with a reference dataset.
+4. Add a write API with explicit commit visibility and durability ordering. SQL DML and multi-table transactions require additional design.
+5. Decide which control metadata survives restart, how orphan files are reclaimed, and how readers pin old versions.
+6. Only then consider `transport/` and a worker process binary: serializable plans, cancellation across failures, leases/heartbeats, input location, and remote publication all need real protocols. An `Arc<dyn ExecutionPlan>` is a local object, not a network message.
+
+Query attempt publication, SQL transaction commit, and distributed consensus solve different problems. Do not reuse their names as if one implementation supplied the others.
+
+## Build order and readiness gates
+
+| Sequence | Change | Gate before expanding |
+|---|---|---|
+| 11 | Single-producer batch channel | 150,000 rows, visible backpressure, correct ownership and termination |
+| 12 | Coordinator + streaming workers | Drain concurrently; all expected output accounted for; active-task limit preserved |
+| 13–14 | Cancellation + retry publication | No abandoned work, late-attempt acceptance, or duplicate contribution in fault cases |
+| 15 | Memory accounting | Scope defined; reservation ledger balanced on success/failure; budget error is explicit |
+| 16–17 | Explicit stages + local shuffle | Correct publication barrier and multiset equivalence for duplicate-key joins |
+| 18 | Measured optimization | Exact correctness first; reproducible baseline/candidate evidence |
+| Storage track | Independent KV and OCC labs | Recovery and conflict cases pass under stated assumptions |
+| Later integration | Catalog + snapshot table provider | Consistent SQL scans before adding write/transaction scope |
+
+The example sequence and original day numbers are distinct. Follow the [PhD study plan](PHD_STUDY_PLAN.md) for readings at each mechanism. Today's concrete action remains exercise 11; the destination layout is guidance for extraction as behavior becomes real.

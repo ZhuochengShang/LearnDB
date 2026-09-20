@@ -1,0 +1,48 @@
+# Month plan：28 天，四个可解释的小里程碑
+
+## Architecture view — 2026-09-19
+
+[Target design and final project layout](docs/TARGET_DESIGN.md) maps the numbered exercises to component responsibilities. The learning-project target keeps storage/OCC independently testable; a persistent catalog and SQL-accessible storage adapter are a later integration phase.
+
+建议预算 **88 小时**：每周 6 天 × 3 小时 + 1 天 × 4 小时。Day 1 为 4 小时、第 7 天为 3 小时；其余周第 7 天用 4 小时复盘。下载和编译可能另需等待，不用等待时间强行挤掉理解。天数是学习顺序，没有绑定日期。
+
+目标是能从 SQL 推导到执行、数据交换、恢复和验证。每周都留下可讲解的结果，不以代码量衡量进度。
+
+**PhD study track（2026-09-18）:** [论文、源码与实验计划](docs/PHD_STUDY_PLAN.md)。每个主题需要解释 baseline、假设、机制/不变量、反例和实验设计。初读与源码/复盘约占现有 88 小时中的 16–20 小时；选读不是全文掌握，深入所有论文需延长时间。当前从 Unit B + `11_batch_channel.rs` 继续。每次普通学习日调整为阅读 45 → 源码 20 → 实现 80 → 分析 20 → 口述 15 分钟。
+
+| 原计划阶段 | 配套研究材料 |
+|---|---|
+| Week 1 / Query engine | Unit A：Volcano、MonetDB/X100；Arrow 与 DataFusion 执行接口 |
+| Week 2 / Distributed execution | Units B–D：SEDA、Little's law、Morsel-driven parallelism、RDD；失败、重试、内存证明义务 |
+| Week 3 / Storage and transactions | Unit E：ARIES、LSM-tree、Kung–Robinson OCC；崩溃矩阵与事务历史 |
+| Week 4 / Optimization and verification | Unit F：How Good Are Query Optimizers, Really?、Bao；对照实验与研究批评 |
+
+完整选读范围、主资料链接、可选 Napa/Delta/AQE 对照及完成证据均在研究计划中。记录模板：[Paper review](notes/PAPER_REVIEW_TEMPLATE.md)。
+
+| 周 | 主题 | 最低完成目标 | 有余力再做 |
+|---|---|---|---|
+| [1](docs/weeks/week01.md) | Query engine | Parquet query runner；聚合/Join/EXPLAIN；一个参数实验；解释 Arrow 和内存 | Q1/Q3/Q18 全部测量、operator metrics 汇总 |
+| [2](docs/weeks/week02.md) | Distributed execution | 单进程 worker；固定查询的 hash shuffle join；和单机结果相同 | skew salting、失败注入/attempt 去重完整演示 |
+| [3](docs/weeks/week03.md) | Storage / transactions | WAL 恢复、MemTable/SST 点查询；一个 snapshot/OCC 冲突小实验 | compaction、Bloom/cache 完整实现和测量 |
+| [4](docs/weeks/week04.md) | AI for DB / verification | 真实 metrics；rule proposer；执行和正确性验证；一个有证据的改进或失败案例 | live LLM proposer、三个完整 demo |
+
+## 每周结束的 gate
+
+1. **Week 1**：从一条 SQL 画出真实 plan，指出至少一个可能持有大量状态的算子。未跑通查询则先补齐，不开始 scheduler。
+2. **Week 2**：改变分区数后结果不变；重复 key 的 multiplicity 保持；知道单进程模拟与真实网络的区别。
+3. **Week 3**：重启后读到已确认写入；记录 WAL 持久化假设；两个 writer 不能同时以相同旧版本成功提交。
+4. **Week 4**：错误结果会被拒绝；相同预算下记录全体性能样本；不把没有观测到的指标写成收益。
+
+每项只有写出证据路径后才能在 [PROGRESS](notes/PROGRESS.md) 勾选。若某日超时，先完成最低目标，把扩展移入笔记；下一天保留任务编号，不假装已掌握。
+
+## 每日固定节奏
+
+普通日 180 分钟：论文/概念与预测 45 → 源码 20 → 实现/实验 80 → 结果分析 20 → 口述/复盘 15。所有阅读包含在这 180 分钟内。每次实验先只改一个因素。较长学习日用于深入实验或复盘；验收未完成则顺延，不把阅读时间上限当作已掌握。
+
+数据从 Week 1 的 TPC-H SF0.1 开始；Week 2 先用手工小 fixture，再按机器余量上 SF1/倾斜数据；Week 3 用小 KV 数据；Week 4 重用已有 workload。SF10 不属于月内必做。
+
+## 面试对应
+
+Query engine：logical/physical、join、columnar、spill。Distributed systems：partitioning、exchange、backpressure、retry。Storage：durability、amplification、snapshot、conflict。AI for DB：动作边界、质量 oracle、实验控制、失败解释。
+
+这些是练习能力映射，不是任何公司的已确认面试题。代码入口见 [项目说明](README.md)，阅读入口见 [源码地图](docs/SOURCE_MAP.md)。

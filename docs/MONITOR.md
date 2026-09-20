@@ -22,7 +22,7 @@
 
 页面每 100 ms 读取一次真实的执行快照。初次运行可能需要编译，页面显示 `starting`；查询开始后显示 `running`。默认 **Study · manual** 会停在第一个非空 Batch 的收集事件，避免画面一闪而过。查询继续正常执行，Study 暂停的是记录视图，不是 Rust 进程。
 
-页面顶部的 **Worker timeline** 专门显示并发：每一行是一个 worker，每个色块是一个 task，左边表示 dispatch，右边表示 completion。青色表示已完成，橙色表示仍在运行；同一时间最多出现两个重叠色块，正对应 `worker_count = 2`。下面的 **One batch. Three owners** 再单独解释 Batch 从 local、MemoryStore 到 output 的所有权路径。
+页面顶部的 **Worker timeline** 专门显示并发：每一行是一个 worker，每个色块是一个 task，左边表示 dispatch，右边表示 completion。青色表示已完成，橙色表示仍在运行；并发上限由实际 `worker_count` 决定；最初教程设为 2，当前工作文件设为 4。这些区间是调度到观测完成的时间，不是 CPU 执行时间。下面的 **One batch. Three owners** 再单独解释 Batch 从 local、MemoryStore 到 output 的所有权路径。
 
 选中一个分区后，点击 **Next move**，依次看 `Local batches → MemoryStore → Output`；它会跳过其他分区的事件。**Previous move** 返回上一步，**First batch** 返回该分区最初的记录。选择 **Live · latest event** 则持续跟随最新事件。完整时间线放在 **All events and store occupancy** 中，Replay 可选择每步 2 秒、4 秒或 0.65 秒。播放速度不是查询耗时。
 

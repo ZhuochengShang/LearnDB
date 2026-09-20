@@ -1,11 +1,8 @@
-//! Read a SQL file, then execute it or display its DataFusion query plan.
+//! `[A]` CLI entry / 命令行入口. Delegate to the library and the existing COUNT lab.
 
 use anyhow::{Context, bail};
 
-mod coordinator;
-mod query;
-mod task;
-mod worker;
+use learndb::{labs::count, query};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -35,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
         if let Some(extra) = args.next() {
             bail!("Unexpected argument: {extra}");
         }
-        return coordinator::run(worker_count).await;
+        return count::run(worker_count).await;
     }
 
     // The optional second argument selects planning instead of query results.

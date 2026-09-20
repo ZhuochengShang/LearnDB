@@ -1,5 +1,9 @@
 # Week 1：Query engine，22 小时
 
+> Historical exercise bank (2026-09-19): follow [the active roadmap](../../ROADMAP.md) for order and scope. These day numbers are not current progress. Storage and AI implementation are optional branches.
+
+**PhD study materials:** [研究计划 · Unit A](../PHD_STUDY_PLAN.md)。Volcano + MonetDB/X100；Arrow 和 DataFusion 执行接口。补成本模型、物化边界图与控制 batch size 的实验；已完成的基础练习按缺口回顾。 阅读纳入已有时间预算。使用 [paper-review template](../../notes/PAPER_REVIEW_TEMPLATE.md) 留下论文批评与实验设计。
+
 目标：自己完成一个能读 Parquet、跑 SQL、展示 plan 的 Rust runner。DataFusion 负责实际算子。每一行都是当天的任务，不要求提前实现后续功能。
 
 | Day / 时间 | 概念与动手 | 留下的证据 | 口述问题 |

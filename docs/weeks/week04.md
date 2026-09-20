@@ -1,5 +1,9 @@
 # Week 4：AI for DB 与验证，22 小时
 
+> Historical exercise bank (2026-09-19): follow [the active roadmap](../../ROADMAP.md) for order and scope. These day numbers are not current progress. Storage and AI implementation are optional branches.
+
+**PhD study materials:** [研究计划 · Unit F](../PHD_STUDY_PLAN.md)。How Good Are Query Optimizers, Really? + Bao。明确 baseline、正确性 oracle、计时范围、负例与消融；rule proposer 和 learned selector 分开描述。 阅读纳入已有时间预算。使用 [paper-review template](../../notes/PAPER_REVIEW_TEMPLATE.md) 留下论文批评与实验设计。
+
 目标：让一项优化建议经过真实执行、语义校验和重复测量。先做 rules，再接结构化建议；本月最低目标无需付费模型或外部服务。
 
 | Day / 时间 | 概念与动手 | 留下的证据 | 口述问题 |

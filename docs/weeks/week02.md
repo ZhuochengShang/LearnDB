@@ -1,5 +1,9 @@
 # Week 2：Distributed execution，22 小时
 
+> Historical exercise bank (2026-09-19): follow [the active roadmap](../../ROADMAP.md) for order and scope. These day numbers are not current progress. Storage and AI implementation are optional branches.
+
+**PhD study materials:** [研究计划 · Units B–D](../PHD_STUDY_PLAN.md)。SEDA + Little's law → Morsel-driven parallelism + RDD → 内存 reservation 源码。当前先完成 batch channel，随后把任务状态、attempt 发布和资源释放写成不变量。 阅读纳入已有时间预算。使用 [paper-review template](../../notes/PAPER_REVIEW_TEMPLATE.md) 留下论文批评与实验设计。
+
 目标：对一个固定 join/aggregation 查询实现阶段与数据交换。先用单进程 Tokio tasks、手工小表，不实现通用分布式 SQL engine。
 
 | Day / 时间 | 概念与动手 | 留下的证据 | 口述问题 |
@@ -21,6 +25,6 @@
 
 正确性先用小 fixture，包括重复 key 和无匹配 key。salting 可以采用大表每行分配一个盐、小表复制至相应盐桶，但必须检验 multiplicity；本周不扩展到任意 outer join。用生产大小数据前先保证 fixture 通过。
 
-参考本仓库的 [coordinator](../../src/coordinator.rs)、[worker](../../src/worker.rs) 和 [Stage 说明](../STAGES_COUNT.md)。当前 Tokio 版本是单进程学习模型，不能把模拟失败写成跨主机容错证据。
+参考本仓库的 [COUNT coordinator](../../src/labs/count.rs)、[worker](../../src/labs/count/worker.rs) 和 [Stage 说明](../STAGES_COUNT.md)。当前 Tokio 版本是单进程学习模型，不能把模拟失败写成跨主机容错证据。
 
 若时间不足，先保留 Day 12 的正确 join 和 Day 14 的恢复设计，salting/heartbeat 实现移到之后。下一步：[Week 3](week03.md)。

@@ -1,84 +1,37 @@
-# Worker Pool Learning Plan
+# Worker pool — current checkpoint and next study
 
-这份笔记记录 LearnDB 从顺序执行分区走向有限并发 worker pool 的路线。当前练习仍在 `examples/current.rs`；本次只保存计划，不改你的工作文件。
+> **September 20 update:** The modular scheduler/coordinator/worker is now implemented and verified by `scheduler_demo` and `partition_demo`. The extraction instructions below describe the earlier learning route; do not repeat them as unfinished work. Next interpret file/row-group/output-partition relationships, then add real batch-channel flow. [Latest evidence](../notes/PROGRESS.md).
 
-## Current checkpoint
+Updated 2026-09-19. The [active roadmap](../ROADMAP.md) owns the sequence. This note supports M1; the old numbered steps are preserved in [history](history/plan-reset-2026-09-19/README.md), because they did not match the example filenames.
 
-```text
-QueryRequest
-    -> DataFusion physical plan
-    -> one PartitionTask per output partition
-    -> worker executes one partition
-    -> MemoryStore[(stage_id, partition_id)]
-    -> QueryResult
-```
-
-`current.rs` 已从“启动一个立即等待”推进到有限并发 slots：填充空闲 slots、接收一个完成结果、归还 slot 后继续分派。`WorkerResult` 携带 `worker_id`、任务描述和 `RecordBatch`；它报告完成者，不代表独立进程。
-
-当前学习顺序补充：已完成 [Batch 所有权对照实验](../notes/BATCH_OWNERSHIP.md)。接下来先写独立的 `10_backpressure.rs`：有界 channel、慢消费者、逐 Batch 所有权传递。完成后接回 worker pool，再提取 Coordinator、增加取消/错误处理和内存预算。下列编号保留为原始路线，尚未实现的组件不视为已完成。
-
-## Target behavior
+The worker pool is already implemented in `examples/current.rs` and `09_worker_pool.rs`. The original exercise used two logical slots; `current.rs` now sets four. Each slot runs one LearnDB partition task at a time. Tokio schedules the async work; the OS schedules threads. Slot IDs are not thread IDs or process IDs.
 
 ```text
-Coordinator: task queue [P0, P1, P2, ...]
-       |                    |
-       v                    v
-   Worker 0              Worker 1       (最多两个 active tasks)
-       |                    |
-       +------ WorkerResult-+--> MemoryStore[(stage, partition)]
-                                  |
-                            dispatch next task
+pending task queue + available slot queue
+                 ↓ fill available slots
+        JoinSet of active async tasks
+                 ↓ observe one completion
+store result + return slot + dispatch next task
+                 ↓ when all work is done
+move stored results into QueryResult
 ```
 
-核心不变量：每个 task 只分派一次（除非 retry）；active task 数不超过 worker 数；`join_next()` 按完成顺序返回 task；完成结果的所有权移动到 MemoryStore；所有 task 完成后才进入下一个 stage。
+## Trace before changing it
 
-## Step 09 — two workers
+For eight tasks and two slots, dispatch T0/T1. If T1 finishes first, return that slot and dispatch T2 while T0 continues. Completion order need not match submission order. `join_next` observes completion; it does not automatically dispatch replacement work. The outer LearnDB loop does that.
 
-在 `current.rs` 中保留 `VecDeque<PartitionTask>`，添加 `available_workers: VecDeque<usize>`，初始为 `[0, 1]`。
+Trace `tasks.pop_front`, `available_workers.pop_front`, `running.spawn`, `running.join_next`, and the slot return. The current `worker_count` is a source-level value, not a command-line flag. The separate COUNT CLI's `--workers` option does not configure this example.
 
-循环：
+Before retries, show that every task is dispatched once and has one terminal outcome; active tasks never exceed slots; no slot has two active tasks; successful outputs retain task identity. Discuss pending/running/completed state and who alone mutates each structure. A shared query plan can contain shared operator state even when output task IDs differ.
 
-1. 有空闲 worker 且队列非空时，取一个 task 并 `spawn`。
-2. future 捕获 `worker_id`，返回 `WorkerResult`。
-3. active set 已满，或没有空闲 worker 时，调用一次 `join_next()`。
-4. 收到结果后把 worker id 放回队列，将 batches 写入 MemoryStore，再继续派发。
+## Next small changes, when you implement them
 
-验收：日志出现 Worker 0 和 Worker 1；active task 不超过 2；总行数仍为 96,407；Store 最后为空。
+1. Compare 1/2/4 slots on the same workload and draw the observed trace. More slots are not guaranteed to reduce latency.
+2. In exercise 12, extract scheduling responsibilities into a coordinator. Preserve the existing COUNT lab as a separate demo.
+3. Use exercise 11 to learn real batch transport, then drain batches while workers run. Waiting for all workers before draining a bounded channel can deadlock.
+4. Exercise 13 adds shutdown/error handling; request cancellation and observe termination before claiming cleanup.
+5. Follow the roadmap for memory/spill, staged shuffle, then retry publication. Exercise numbers are file identities, not mandatory learning order.
 
-## Step 10 — Coordinator
+Compare with Spark `TaskSchedulerImpl.submitTasks/resourceOffers` and `Executor.launchTask`; source links are in [SOURCE_MAP](SOURCE_MAP.md). `JoinSet` is a completion container, while LearnDB's loop implements slot admission and task selection. The current result HashMap is a precursor to a block-store lesson, not Spark's BlockManager.
 
-把创建队列、派发、接收结果、写 MemoryStore 提取为 `run_stage(...)`。`main` 只负责构造 `QueryRequest`、规划和打印 `QueryResult`。
-
-## Step 11 — backpressure and failure
-
-将最大并发数改成 `worker_count` 参数，测试 1、2、4。模拟一个失败 task，区分 `JoinError` 与业务错误；取消 query 时使用 `abort_all()`，并确认中间结果有清理路径。
-
-## Step 12 — retry identity
-
-增加 `attempt_id`。重试写入同一个逻辑 block；迟到的旧 attempt 必须被忽略或覆盖。状态为 `Pending -> Running -> Succeeded/Failed`。
-
-## Step 13 — memory accounting
-
-为 MemoryStore 增加 `used_bytes`、`budget_bytes` 和近似 batch 大小。超预算先返回错误；spill 到本地文件留到后续步骤。
-
-## Step 14 — stages and shuffle
-
-根据 physical plan 标出 `RepartitionExec`、merge 或 blocking aggregate，先实现静态 stage 描述和 barrier，再实现 shuffle block key 与下游读取。DataFusion 负责 operator 语义，LearnDB 负责编排。
-
-## Interview mapping
-
-| LearnDB | Distributed systems |
-|---|---|
-| `QueryRequest` | Driver 的 query/job |
-| `PartitionTask` | stage partition task |
-| `JoinSet` | async completion set |
-| `available_workers` | scheduler slots |
-| `MemoryStore` | intermediate block / BlockManager |
-| `stage_id` barrier | shuffle dependency |
-| `attempt_id` | retry attempt |
-
-Spark 中 Driver 生成 stages/tasks，Executor 在 worker 节点以线程运行 tasks；本地 LearnDB 用 Tokio tasks 模拟这个关系。`JoinSet` 只管理 future 完成，不会自动创建两个 worker 或限制并发。[Spark cluster overview](https://spark.apache.org/docs/latest/cluster-overview.html) · [Tokio JoinSet](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html)
-
-## Practice record
-
-每完成一步，在 `notes/PROGRESS.md` 记录命令、worker/task 顺序、总行数和一个修复点。下一份独立快照可命名为 `examples/09_worker_pool.rs`；`current.rs` 保留为你的工作区。
+The full proof/evidence checklist is in [progress](../notes/PROGRESS.md); record an explanation separately from a successful run.

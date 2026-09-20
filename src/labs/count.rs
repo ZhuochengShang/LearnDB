@@ -1,16 +1,18 @@
+//! `[F]` Working COUNT lab / 已实现的 COUNT 实验.
 //! A fixed two-stage DAG: count each partition, then sum all partial counts.
 //! This is not a generic SQL-to-stage planner or a network worker service.
+//! Moved from `src/coordinator.rs`; its execution behavior is preserved.
+
+mod query;
+mod task;
+mod worker;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 use tokio::task::JoinSet;
 
-use crate::{
-    query,
-    task::{Task, TaskResult},
-    worker,
-};
+use task::{Task, TaskResult};
 
 pub async fn run(worker_count: usize) -> Result<()> {
     ensure!(matches!(worker_count, 1 | 2), "workers must be 1 or 2");

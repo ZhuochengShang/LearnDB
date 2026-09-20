@@ -1,25 +1,17 @@
-//! DataFusion handles local SQL execution; our coordinator handles task dependencies.
+//! `[F]` Working COUNT input preparation / COUNT 输入准备与计数.
+//! The even/odd rewrite is a lab fixture, not general scan splitting or shuffle.
 
 use anyhow::Result;
 use datafusion::dataframe::DataFrameWriteOptions;
 use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 
-use crate::task::Partition;
+use super::task::Partition;
 
-pub const ORDERS_PATH: &str = "data/tpch/orders.parquet";
+pub use crate::query::session::ORDERS_PATH;
 
 // One DataFusion target partition per worker makes the outer scheduling easier to follow.
 fn local_context() -> SessionContext {
     SessionContext::new_with_config(SessionConfig::new().with_target_partitions(1))
-}
-
-pub async fn run_sql(sql: &str) -> Result<()> {
-    // Preserve the original query runner's default DataFusion configuration.
-    let ctx = SessionContext::new();
-    ctx.register_parquet("orders", ORDERS_PATH, ParquetReadOptions::default())
-        .await?;
-    ctx.sql(sql).await?.show().await?;
-    Ok(())
 }
 
 pub async fn count_partition(path: &str) -> Result<usize> {

@@ -1,8 +1,14 @@
 # LearnDB, one runnable change at a time
 
+## Latest checkpoint — 2026-09-20
+
+`scheduler_demo` now exercises the implemented library scheduler/coordinator/worker with three tasks and two slots. `partition_demo` connects that library path to `SELECT * FROM orders`: verified eight partition tasks, two slots, 150,000 rows and finished scheduler state. The older `current.rs` Join retains its own four-slot implementation.
+
+Next: explain the real file/row-group/scan mapping, then write the still-empty `11_batch_channel` and integrate streaming into the existing coordinator. Example 12 remains a scaffold even though coordinator methods now exist in `src/`; filenames alone are not a progress measure. [Evidence](../notes/PROGRESS.md).
+
 ## 后续练习骨架（尚未实现）
 
-10 已实现整数有界队列练习；11–18 为后续练习骨架，编译成功不代表功能已实现。按下列顺序逐步实现：
+10 已实现整数有界队列练习；11–18 为后续练习骨架，编译成功不代表功能已实现。文件编号保留为稳定名称；实际学习顺序以 [ROADMAP](../ROADMAP.md) 为准，不必按编号递增实现：
 
 | 文件 | 目标 |
 |---|---|
@@ -16,7 +22,7 @@
 | [17_shuffle.rs](17_shuffle.rs) | Shuffle exchange |
 | [18_tuning.rs](18_tuning.rs) | Measured tuning experiment |
 
-下一步从 `11_batch_channel.rs` 开始。原有编号文件和 `current.rs` 保留。这里是后续代码文件顺序；Worker Pool plan 中的原始步骤编号不是文件名。
+最近的代码暂停点是 `11_batch_channel.rs`。当前先复盘已有 scheduler 和文件/计划分区，再用 11 连接真实 Batch。13 的基础取消在前，14 的完整 retry publication 放在 block store / shuffle 契约之后；15 的预算先于完整 shuffle。原文件与编号保留。
 
 这条路线从提交一条 SQL 开始，逐渐让执行分区、结果存储和所有权变得可见。每个 `.rs` 文件都可单独运行。01–06 不依赖教学辅助模块；07、08 与工作版本共用可选观察器 `support/monitor.rs`。保留少量重复代码，是为了让读者能单独阅读、运行和比较每一步。
 
@@ -105,9 +111,9 @@ python3 scripts/check_lessons.py
 
 ## 下一步：保留你的实现机会
 
-07 已增加 `PartitionTask { query_id, task_id, stage_id, partition_id }`；08 已提取 Worker 函数。下一步先限制最多两个活动任务，再观察私有/共享数据，之后加入内存记账与预算。Stage 依赖和交换边界仍待实现。
+07 已增加 `PartitionTask { query_id, task_id, stage_id, partition_id }`；08 已提取 Worker 函数；09/current 已有有限并发调度。current 现为四个逻辑 slots。下一步解释两 slots 的调度过程，区分输入/输出分区，再连接 streaming、block lifetime、预算和 spill。Stage DAG 和交换边界仍待实现。
 
-完整的 Worker Pool 步骤和验收条件见 [Worker Pool plan](../docs/WORKER_POOL_PLAN.md)。本次只记录路线；继续在 `current.rs` 中实现两个 worker。
+现有调度循环见 [Worker Pool checkpoint](../docs/WORKER_POOL_PLAN.md)，后续顺序见 [ROADMAP](../ROADMAP.md)。保留 `current.rs` 作为你的工作区，不把未来代码预先替你写完。
 
 另一个已有的 [COUNT Stage 实验](../docs/STAGES_COUNT.md) 是独立支线：固定两个输入任务和一个汇总步骤，可使用两个本地 Tokio worker。它不能证明当前 Join 已实现 Stage 切分或分布式调度。
 

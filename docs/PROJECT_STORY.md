@@ -19,7 +19,7 @@ Use the first bullet alone for a short resume entry. Add the other bullets when 
 | Partition-aware query execution | `examples/current.rs` executes root output partitions with bounded logical worker slots |
 | Result storage and ownership transfer | A HashMap owns completed result batches; remove/extend transfers them to output |
 | Observable Arrow ownership | Sampled pointer comparisons and size estimates in `examples/support/monitor.rs`; not a heap allocator or RSS profiler |
-| Local task dispatch and a fixed dependency | `src/coordinator.rs` runs two COUNT tasks before a final sum; `src/worker.rs` executes a task |
+| Local task dispatch and a fixed dependency | `src/labs/count.rs` runs two COUNT tasks before a final sum; `src/labs/count/worker.rs` executes a task |
 | Incremental learning materials | Eight runnable checkpoints in `examples/`; early versions are explicitly marked as reconstructed |
 
 ## Claims to reserve for later milestones

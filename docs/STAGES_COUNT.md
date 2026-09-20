@@ -38,11 +38,14 @@ Stage 1：Coordinator 汇总       count(P0) + count(P1)
 
 | 文件 | 先看哪里 | 回答的问题 |
 |---|---|---|
-| [task.rs](../src/task.rs) | Partition、Task、TaskResult | 数据分区和工作任务为什么是两个类型？ |
-| [worker.rs](../src/worker.rs) | execute | worker 接收什么，返回什么？它知道完整 DAG 吗？ |
-| [query.rs](../src/query.rs) | count_partition，再看 split_orders | 两个 worker 怎么保证没有读取同一份完整输入？ |
-| [coordinator.rs](../src/coordinator.rs) | 顺序分支，再看 JoinSet 分支 | 哪行表示分派？哪行等待？Stage 1 为什么不能提前开始？ |
+| [task.rs](../src/labs/count/task.rs) | Partition、Task、TaskResult | 数据分区和工作任务为什么是两个类型？ |
+| [worker.rs](../src/labs/count/worker.rs) | execute | worker 接收什么，返回什么？它知道完整 DAG 吗？ |
+| [query.rs](../src/labs/count/query.rs) | count_partition，再看 split_orders | 两个 worker 怎么保证没有读取同一份完整输入？ |
+| [count.rs — coordinator](../src/labs/count.rs) | 顺序分支，再看 JoinSet 分支 | 哪行表示分派？哪行等待？Stage 1 为什么不能提前开始？ |
 | [main.rs](../src/main.rs) | stages 参数分支 | 命令如何进入 Coordinator？ |
+
+2026-09-19：以上代码从 `src/` 顶层迁入 `labs/count`，保留原行为。新的
+`src/execution/` 是通用执行模块骨架，尚未替代这份独立 COUNT 实验。
 
 ## 最值得对照的代码
 
