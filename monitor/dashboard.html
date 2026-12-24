@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LearnDB dashboard</title>
+<meta name="claude:search" content="A dashboard that follows one SQL query through a small Rust query engine: a connected map of nine boxes (SQL, statistics, histogram, join order, plan, tasks, memory, Kubernetes pods, result). Click a box to see its chart and how to produce its data. Opens with labelled sample data and reads the reader's own trace.json file. Soft pastel boxes and arrows, Chinese with English labels; similar to a query profile or Spark UI.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#2f3437,#e6e6e4);--mute:light-dark(#666562,#a9a8a5);--line:light-dark(#e3e3e0,#34373a);--soft:light-dark(#f7f7f5,#1d2023);
+--gF:light-dark(#E1F5EE,#173a30);--gB:light-dark(#0F6E56,#5cc9a7);--gT:light-dark(#085041,#bdeedd);
+--yF:light-dark(#FAEEDA,#3d3020);--yB:light-dark(#854F0B,#e2a85a);--yT:light-dark(#633806,#f6dcb5);
+--xF:light-dark(#EFEFEF,#2a2d30);--xB:light-dark(#8a8a87,#8d8d8d);--xT:light-dark(#444444,#d0d0d0);
+--bB:light-dark(#2B62A8,#7fb0ec);
+--s1:light-dark(#2B62A8,#5b93d8);--s2:light-dark(#C98A2B,#c98a2b);--s3:light-dark(#0F8F6E,#2fa583);--dim:light-dark(#c9c9c5,#4a4e52)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:0 auto;padding:clamp(20px,3vw,36px) 16px 60px}
+h1{font-size:clamp(28px,3.6vw,38px);line-height:1.1;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:clamp(22px,2.6vw,28px);line-height:1.2;margin:0}
+h3{font-size:17px;margin:26px 0 8px}
+p{margin:0 0 10px;max-width:72ch}
+.mute{color:var(--mute)}.sm{font-size:14px}
+code,pre{font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+code{background:var(--xF);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px;overflow-x:auto}
+pre code{background:none;padding:0}
+button,.btn{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:99px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+button[aria-pressed=true]{background:var(--gF);border-color:var(--gB);color:var(--gT)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible,.btn:focus-within{outline:3px solid var(--yB);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.src{border-radius:14px;padding:12px 16px;margin:14px 0 18px;background:var(--yF);color:var(--yT)}
+.src.own{background:var(--gF);color:var(--gT)}.src p{margin:0 0 10px;max-width:none}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+textarea{width:100%;height:120px;font:16px/1.5 ui-monospace,Menlo,monospace;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink)}
+svg{display:block;width:100%;overflow:visible}svg text{fill:var(--ink)}
+.nd{cursor:pointer}.nd:focus{outline:none}.nd:focus-visible rect{stroke:var(--yB);stroke-width:4}
+.t1{font-weight:700;font-size:16px}.t2{font-size:13px;fill:var(--mute)!important}.t3{font-weight:600;font-size:15px}.t4{font-size:13px}
+#view{margin-top:26px;border-top:1.5px solid var(--line);padding-top:24px}
+.head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px;vertical-align:middle;background:var(--xF);color:var(--xT)}
+.tag.g{background:var(--gF);color:var(--gT)}.tag.y{background:var(--yF);color:var(--yT)}
+.say{font-size:18px;line-height:1.5;margin-bottom:16px}
+.box{border:1.5px solid var(--line);background:var(--soft);border-radius:14px;padding:14px 16px;margin:12px 0}
+.box p:last-child{margin:0}
+.est{padding:12px 0;border-top:1px solid var(--line)}.est b{overflow-wrap:anywhere}
+.bar{display:grid;grid-template-columns:104px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:14px;margin:3px 0}
+.bar i{display:block;height:14px;border-radius:0 4px 4px 0;min-width:2px}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.stack{display:flex;gap:2px;height:26px}.stack i{display:block;border-radius:3px}
+.key{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px}.key i{width:12px;height:12px;border-radius:3px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th{color:var(--mute);font-weight:600}.num{text-align:right}.nw td{white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--gB);margin:0}
+details{border:1.5px solid var(--line);border-radius:14px;padding:0 16px;margin-top:26px}summary{cursor:pointer;font-weight:700;padding:12px 0;min-height:44px}
+details ol{padding-left:22px;margin:0 0 14px}details li{margin-bottom:6px}
+.now{min-height:52px;margin:4px 0 14px}
+#err:empty{display:none}#err{background:var(--yF);color:var(--yT);border-radius:12px;padding:10px 14px;margin:0 0 12px}
+</style>
+</head>
+<body>
+<main>
+<h1>LearnDB dashboard</h1>
+<p id="lead" class="mute"></p>
+<div id="src" class="src"></div>
+<div id="err" role="alert"></div>
+<div id="paste" hidden><label for="ptxt" class="sm">把 trace.json 的内容贴在这里</label><textarea id="ptxt" spellcheck="false"></textarea><div class="row" style="margin:8px 0 16px"><button id="pgo">读取</button></div></div>
+<svg id="map" role="group" aria-label="一条查询经过的九步，点任意一格看细节"></svg>
+<section id="view" aria-live="polite"></section>
+</main>
+<script type="application/json" id="sample">{
+ "version": 1,
+ "query_id": 1,
+ "sql": "SELECT l_orderkey,\n       sum(l_extendedprice * (1 - l_discount)) AS revenue,\n       o_orderdate, o_shippriority\nFROM customer, orders, lineitem\nWHERE c_mktsegment = 'BUILDING'\n  AND c_custkey = o_custkey\n  AND l_orderkey = o_orderkey\n  AND o_orderdate \u003c DATE '1995-03-15'\n  AND l_shipdate \u003e DATE '1995-03-15'\nGROUP BY l_orderkey, o_orderdate, o_shippriority\nORDER BY revenue DESC, o_orderdate\nLIMIT 10",
+ "meta": {"sample": true, "engine": "DataFusion 55.0.0", "dataset": "TPC-H SF0.1", "provenance": {"sql": "measured", "statistics": "measured", "histograms": "measured", "join_candidates": "measured", "plan": "measured", "tasks": "simulated", "memory": "simulated", "pods": "simulated", "result": "measured"}},
+ "statistics": {"columns": [{"table": "customer", "column": "c_mktsegment", "rows": 15000, "min": "AUTOMOBILE", "max": "MACHINERY", "distinct": 5, "nulls": 0}, {"table": "customer", "column": "c_custkey", "rows": 15000, "min": 1, "max": 15000, "distinct": 15000, "nulls": 0}, {"table": "orders", "column": "o_custkey", "rows": 150000, "min": 1, "max": 14999, "distinct": 10000, "nulls": 0}, {"table": "orders", "column": "o_orderdate", "rows": 150000, "min": "1992-01-01", "max": "1998-08-02", "distinct": 2406, "nulls": 0}, {"table": "orders", "column": "o_totalprice", "rows": 150000, "min": 833.4, "max": 479129.21, "distinct": 149565, "nulls": 0}, {"table": "lineitem", "column": "l_orderkey", "rows": 600572, "min": 1, "max": 600000, "distinct": 150000, "nulls": 0}, {"table": "lineitem", "column": "l_shipdate", "rows": 600572, "min": "1992-01-03", "max": "1998-12-01", "distinct": 2525, "nulls": 0}], "estimates": [{"expr": "o_orderdate \u003c '1995-03-15'", "table": "orders", "in_query": true, "method": "min/max，按均匀分布", "est_rows": 72943, "actual_rows": 72678, "why": "日期本来就接近均匀，所以猜得准。"}, {"expr": "l_shipdate \u003e '1995-03-15'", "table": "lineitem", "in_query": true, "method": "min/max，按均匀分布", "est_rows": 323001, "actual_rows": 324322, "why": "同上。"}, {"expr": "c_mktsegment = 'BUILDING'", "table": "customer", "in_query": true, "method": "默认 20%", "est_rows": 3000, "actual_rows": 3111, "why": "一共 5 个 segment，默认的 20% 碰巧对。"}, {"expr": "orders ⋈ lineitem（两个日期条件都加上）", "table": "orders ⋈ lineitem", "in_query": false, "method": "把两个条件当成独立", "est_rows": 72943, "actual_rows": 15095, "why": "3 月 15 日前下的单，大多在那天前就发货了。两列相关，单列统计看不出来。"}, {"expr": "o_totalprice \u003e 100000", "table": "orders", "in_query": false, "method": "默认 20%", "est_rows": 30000, "actual_rows": 96407, "why": "没有用到分布，只是猜 20%。看下一格 histogram 怎么修好它。"}, {"expr": "o_totalprice \u003e 400000", "table": "orders", "in_query": false, "method": "默认 20%", "est_rows": 30000, "actual_rows": 123, "why": "尾部数据很少，20% 差得最远。"}]},
+ "histograms": [
+  {"table": "orders", "column": "o_totalprice", "rows": 150000, "bounds": [833.4, 21077.09, 36610.33, 49113.43, 61203.24, 73273.46, 85551.43, 98169.87, 111022.0, 123355.21, 136059.37, 148672.05, 161582.03, 174947.33, 188400.78, 202681.04, 218101.64, 236187.91, 257743.73, 288371.64, 479129.21], "probes": [{"op": "\u003e", "value": 100000, "actual_rows": 96407}, {"op": "\u003e", "value": 200000, "actual_rows": 38863}, {"op": "\u003e", "value": 300000, "actual_rows": 5556}, {"op": "\u003e", "value": 400000, "actual_rows": 123}], "type": "number"},
+  {"table": "orders", "column": "o_orderdate", "rows": 150000, "bounds": [8035.0, 8152.0, 8273.0, 8396.0, 8519.0, 8640.0, 8763.0, 8883.0, 9001.0, 9120.0, 9241.0, 9360.0, 9480.0, 9600.0, 9721.0, 9841.0, 9963.0, 10080.0, 10203.0, 10322.0, 10440.0], "probes": [{"op": "\u003c", "value": 8401, "actual_rows": 22759}, {"op": "\u003c", "value": 9204, "actual_rows": 72678}, {"op": "\u003c", "value": 9862, "actual_rows": 113754}], "type": "date"},
+  {"table": "lineitem", "column": "l_shipdate", "rows": 600572, "bounds": [8037.0, 8214.0, 8333.0, 8457.0, 8579.0, 8701.0, 8823.0, 8942.0, 9061.0, 9181.0, 9300.0, 9419.0, 9538.0, 9659.0, 9781.0, 9901.0, 10023.0, 10142.0, 10265.0, 10384.0, 10561.0], "probes": [{"op": "\u003e", "value": 8401, "actual_rows": 523949}, {"op": "\u003e", "value": 9204, "actual_rows": 324322}, {"op": "\u003e", "value": 10439, "actual_rows": 15991}], "type": "date"},
+  {"table": "lineitem", "column": "l_extendedprice", "rows": 600572, "bounds": [901.0, 3988.32, 7431.8, 10848.0, 14254.96, 17594.38, 20998.08, 24361.92, 27741.28, 31132.8, 34461.75, 37812.66, 41204.8, 44537.4, 47957.0, 51684.3, 55979.2, 60957.92, 67102.2, 75364.2, 95949.5], "probes": [{"op": "\u003e", "value": 10000, "actual_rows": 517945}, {"op": "\u003e", "value": 50000, "actual_rows": 163176}, {"op": "\u003e", "value": 90000, "actual_rows": 2616}], "type": "number"}
+ ],
+ "join_candidates": [
+  {"order": ["customer", "orders", "lineitem"], "chosen": true, "elapsed_ms": 9.1, "steps": [{"build": ["customer"], "probe": ["orders"], "build_rows": {"est": 3000, "actual": 3111}, "probe_rows": {"est": 72943, "actual": 72678}, "output_rows": {"est": 14589, "actual": 15224}}, {"build": ["customer", "orders"], "probe": ["lineitem"], "build_rows": {"est": 14589, "actual": 15224}, "probe_rows": {"est": 323001, "actual": 324322}, "output_rows": {"est": 14589, "actual": 3321}}]},
+  {"order": ["lineitem", "orders", "customer"], "chosen": false, "elapsed_ms": 11.0, "steps": [{"build": ["orders"], "probe": ["lineitem"], "build_rows": {"est": 72943, "actual": 72678}, "probe_rows": {"est": 323001, "actual": 324322}, "output_rows": {"est": 72943, "actual": 15095}}, {"build": ["customer"], "probe": ["orders", "lineitem"], "build_rows": {"est": 3000, "actual": 3111}, "probe_rows": {"est": 72943, "actual": 15095}, "output_rows": {"est": 14589, "actual": 3321}}]}
+ ],
+ "plan": [
+  {"node": 0, "parent": null, "op": "SortPreservingMergeExec", "detail": "revenue DESC, fetch=10", "est_rows": 10, "actual_rows": 10, "cpu_ns": 20660, "spills": 0},
+  {"node": 1, "parent": 0, "op": "ProjectionExec", "detail": "l_orderkey, revenue, o_orderdate, o_shippriority", "est_rows": 10, "actual_rows": 27, "cpu_ns": 7750, "spills": 0},
+  {"node": 2, "parent": 1, "op": "SortExec", "detail": "TopK(fetch=10), 4 partitions", "est_rows": 10, "actual_rows": 27, "cpu_ns": 162740, "spills": 0},
+  {"node": 3, "parent": 2, "op": "AggregateExec", "detail": "mode=FinalPartitioned", "est_rows": 14589, "actual_rows": 1216, "cpu_ns": 102630, "spills": 0},
+  {"node": 4, "parent": 3, "op": "RepartitionExec", "detail": "Hash([l_orderkey, ...], 4)", "est_rows": 14589, "actual_rows": 1216, "cpu_ns": 6780, "spills": 0},
+  {"node": 5, "parent": 4, "op": "AggregateExec", "detail": "mode=Partial", "est_rows": 14589, "actual_rows": 1216, "cpu_ns": 303440, "spills": 0},
+  {"node": 6, "parent": 5, "op": "HashJoinExec", "detail": "o_orderkey = l_orderkey", "est_rows": 14589, "actual_rows": 3321, "cpu_ns": 2170000, "spills": 0},
+  {"node": 7, "parent": 6, "op": "CoalescePartitionsExec", "detail": "build side", "est_rows": 14589, "actual_rows": 15224, "cpu_ns": 33340, "spills": 0},
+  {"node": 8, "parent": 7, "op": "HashJoinExec", "detail": "c_custkey = o_custkey", "est_rows": 14589, "actual_rows": 15224, "cpu_ns": 537400, "spills": 0},
+  {"node": 9, "parent": 8, "op": "CoalescePartitionsExec", "detail": "build side", "est_rows": 3000, "actual_rows": 3111, "cpu_ns": 13580, "spills": 0},
+  {"node": 10, "parent": 9, "op": "FilterExec", "detail": "c_mktsegment = 'BUILDING'", "est_rows": 3000, "actual_rows": 3111, "cpu_ns": 65550, "spills": 0},
+  {"node": 11, "parent": 10, "op": "DataSourceExec", "detail": "customer", "est_rows": 15000, "actual_rows": 15000, "cpu_ns": 3010, "spills": 0},
+  {"node": 12, "parent": 8, "op": "FilterExec", "detail": "o_orderdate \u003c 1995-03-15", "est_rows": 72943, "actual_rows": 72678, "cpu_ns": 486650, "spills": 0},
+  {"node": 13, "parent": 12, "op": "DataSourceExec", "detail": "orders", "est_rows": 150000, "actual_rows": 150000, "cpu_ns": 41890, "spills": 0},
+  {"node": 14, "parent": 6, "op": "FilterExec", "detail": "l_shipdate \u003e 1995-03-15", "est_rows": 323001, "actual_rows": 324322, "cpu_ns": 2310000, "spills": 0},
+  {"node": 15, "parent": 14, "op": "DataSourceExec", "detail": "lineitem", "est_rows": 600572, "actual_rows": 600572, "cpu_ns": 104050, "spills": 0}
+ ],
+ "stages": [
+  {"stage": 0, "name": "scan customer", "depends_on": []},
+  {"stage": 1, "name": "orders ⋈ customer", "depends_on": [0]},
+  {"stage": 2, "name": "scan lineitem", "depends_on": []},
+  {"stage": 3, "name": "join + aggregate", "depends_on": [1, 2]},
+  {"stage": 4, "name": "top 10", "depends_on": [3]}
+ ],
+ "tasks": [
+  {"stage": 0, "partition": 0, "attempt": 0, "slot": 0, "pod": "worker-a", "start_us": 100000, "end_us": 700000, "rows": 3111, "status": "accepted"},
+  {"stage": 0, "partition": 1, "attempt": 0, "slot": 1, "pod": "worker-a", "start_us": 100000, "end_us": 350000, "rows": 0, "status": "accepted"},
+  {"stage": 2, "partition": 0, "attempt": 0, "slot": 2, "pod": "worker-b", "start_us": 100000, "end_us": 1300000, "rows": 81020, "status": "accepted"},
+  {"stage": 2, "partition": 1, "attempt": 0, "slot": 3, "pod": "worker-b", "start_us": 100000, "end_us": 1450000, "rows": 81101, "status": "accepted"},
+  {"stage": 2, "partition": 2, "attempt": 0, "slot": 1, "pod": "worker-a", "start_us": 400000, "end_us": 1650000, "rows": 80877, "status": "accepted"},
+  {"stage": 1, "partition": 0, "attempt": 0, "slot": 0, "pod": "worker-a", "start_us": 750000, "end_us": 1550000, "rows": 3806, "status": "accepted"},
+  {"stage": 1, "partition": 1, "attempt": 0, "slot": 2, "pod": "worker-b", "start_us": 1350000, "end_us": 1900000, "rows": 0, "status": "lost"},
+  {"stage": 2, "partition": 3, "attempt": 0, "slot": 3, "pod": "worker-b", "start_us": 1500000, "end_us": 1900000, "rows": 0, "status": "lost"},
+  {"stage": 1, "partition": 2, "attempt": 0, "slot": 0, "pod": "worker-a", "start_us": 1600000, "end_us": 2300000, "rows": 3822, "status": "accepted"},
+  {"stage": 1, "partition": 3, "attempt": 0, "slot": 1, "pod": "worker-a", "start_us": 1700000, "end_us": 2350000, "rows": 3806, "status": "accepted"},
+  {"stage": 1, "partition": 1, "attempt": 1, "slot": 0, "pod": "worker-a", "start_us": 2400000, "end_us": 3150000, "rows": 3790, "status": "accepted"},
+  {"stage": 2, "partition": 3, "attempt": 1, "slot": 1, "pod": "worker-a", "start_us": 2400000, "end_us": 3400000, "rows": 81324, "status": "accepted"},
+  {"stage": 3, "partition": 0, "attempt": 0, "slot": 0, "pod": "worker-a", "start_us": 3450000, "end_us": 4200000, "rows": 702, "status": "accepted"},
+  {"stage": 3, "partition": 1, "attempt": 0, "slot": 1, "pod": "worker-a", "start_us": 3450000, "end_us": 4600000, "rows": 1205, "status": "accepted"},
+  {"stage": 3, "partition": 2, "attempt": 0, "slot": 2, "pod": "worker-c", "start_us": 3450000, "end_us": 4000000, "rows": 640, "status": "accepted"},
+  {"stage": 3, "partition": 3, "attempt": 0, "slot": 3, "pod": "worker-c", "start_us": 3450000, "end_us": 4100000, "rows": 774, "status": "accepted"},
+  {"stage": 4, "partition": 0, "attempt": 0, "slot": 0, "pod": "worker-a", "start_us": 4650000, "end_us": 4950000, "rows": 10, "status": "accepted"}
+ ],
+ "memory": [
+  {"t_us": 100000, "pod": "worker-a", "reserved_bytes": 4194304, "limit_bytes": 67108864},
+  {"t_us": 400000, "pod": "worker-a", "reserved_bytes": 14680064, "limit_bytes": 67108864},
+  {"t_us": 750000, "pod": "worker-a", "reserved_bytes": 28311552, "limit_bytes": 67108864},
+  {"t_us": 1100000, "pod": "worker-a", "reserved_bytes": 45088768, "limit_bytes": 67108864},
+  {"t_us": 1400000, "pod": "worker-a", "reserved_bytes": 60817408, "limit_bytes": 67108864},
+  {"t_us": 1500000, "pod": "worker-a", "reserved_bytes": 35651584, "limit_bytes": 67108864, "spilled_bytes": 29360128},
+  {"t_us": 1650000, "pod": "worker-a", "reserved_bytes": 23068672, "limit_bytes": 67108864},
+  {"t_us": 1900000, "pod": "worker-a", "reserved_bytes": 34603008, "limit_bytes": 67108864},
+  {"t_us": 2350000, "pod": "worker-a", "reserved_bytes": 18874368, "limit_bytes": 67108864},
+  {"t_us": 2400000, "pod": "worker-a", "reserved_bytes": 32505856, "limit_bytes": 67108864},
+  {"t_us": 2900000, "pod": "worker-a", "reserved_bytes": 51380224, "limit_bytes": 67108864},
+  {"t_us": 3400000, "pod": "worker-a", "reserved_bytes": 20971520, "limit_bytes": 67108864},
+  {"t_us": 3450000, "pod": "worker-a", "reserved_bytes": 39845888, "limit_bytes": 67108864},
+  {"t_us": 3900000, "pod": "worker-a", "reserved_bytes": 58720256, "limit_bytes": 67108864},
+  {"t_us": 4200000, "pod": "worker-a", "reserved_bytes": 42991616, "limit_bytes": 67108864},
+  {"t_us": 4600000, "pod": "worker-a", "reserved_bytes": 8388608, "limit_bytes": 67108864},
+  {"t_us": 4950000, "pod": "worker-a", "reserved_bytes": 0, "limit_bytes": 67108864},
+  {"t_us": 100000, "pod": "worker-b", "reserved_bytes": 12582912, "limit_bytes": 67108864},
+  {"t_us": 600000, "pod": "worker-b", "reserved_bytes": 32505856, "limit_bytes": 67108864},
+  {"t_us": 1000000, "pod": "worker-b", "reserved_bytes": 48234496, "limit_bytes": 67108864},
+  {"t_us": 1300000, "pod": "worker-b", "reserved_bytes": 31457280, "limit_bytes": 67108864},
+  {"t_us": 1450000, "pod": "worker-b", "reserved_bytes": 17825792, "limit_bytes": 67108864},
+  {"t_us": 1600000, "pod": "worker-b", "reserved_bytes": 30408704, "limit_bytes": 67108864},
+  {"t_us": 1900000, "pod": "worker-b", "reserved_bytes": 0, "limit_bytes": 67108864},
+  {"t_us": 3100000, "pod": "worker-c", "reserved_bytes": 0, "limit_bytes": 67108864},
+  {"t_us": 3450000, "pod": "worker-c", "reserved_bytes": 25165824, "limit_bytes": 67108864},
+  {"t_us": 3700000, "pod": "worker-c", "reserved_bytes": 40894464, "limit_bytes": 67108864},
+  {"t_us": 4000000, "pod": "worker-c", "reserved_bytes": 22020096, "limit_bytes": 67108864},
+  {"t_us": 4100000, "pod": "worker-c", "reserved_bytes": 0, "limit_bytes": 67108864}
+ ],
+ "pods": [
+  {"name": "coordinator", "role": "coordinator", "restarts": 0, "phases": [{"phase": "Running", "start_us": 0, "end_us": null}], "cpu_m": 60, "memory_bytes": 50331648, "cpu_limit_m": 1000, "memory_limit_bytes": 536870912, "cpu_request_m": 500, "memory_request_bytes": 268435456},
+  {"name": "worker-a", "role": "worker", "restarts": 0, "phases": [{"phase": "Running", "start_us": 0, "end_us": null}], "cpu_m": 910, "memory_bytes": 224395264, "cpu_limit_m": 1000, "memory_limit_bytes": 536870912, "cpu_request_m": 500, "memory_request_bytes": 268435456},
+  {"name": "worker-b", "role": "worker", "restarts": 0, "phases": [{"phase": "Running", "start_us": 0, "end_us": 1900000}, {"phase": "Deleted", "start_us": 1900000, "end_us": null}], "cpu_limit_m": 1000, "memory_limit_bytes": 536870912, "cpu_request_m": 500, "memory_request_bytes": 268435456},
+  {"name": "worker-c", "role": "worker", "restarts": 0, "phases": [{"phase": "Pending", "start_us": 1950000, "end_us": 3100000}, {"phase": "Running", "start_us": 3100000, "end_us": null}], "cpu_m": 640, "memory_bytes": 179306496, "cpu_limit_m": 1000, "memory_limit_bytes": 536870912, "cpu_request_m": 500, "memory_request_bytes": 268435456}
+ ],
+ "events": [
+  {"t_us": 100000, "zh": "查询开始，4 个 slot 同时领到 task", "en": "4 slots pick up tasks"},
+  {"t_us": 750000, "zh": "Stage 0 做完，Stage 1 才能开始：它要用 customer 的 hash table", "en": "stage 1 unblocked"},
+  {"t_us": 1500000, "zh": "worker-a 的预算不够，spill 28 MB 到磁盘，内存从 58 MB 降到 34 MB", "en": "budget refused, spill"},
+  {"t_us": 1900000, "zh": "kubectl delete pod --force worker-b：2 个正在跑的 task 丢了", "en": "pod deleted, 2 tasks lost"},
+  {"t_us": 2400000, "zh": "Coordinator 等不到 heartbeat，把这 2 个 task 以 attempt 1 重新派发", "en": "reassigned as attempt 1"},
+  {"t_us": 3100000, "zh": "Kubernetes 补上的 worker-c 就绪，slot 2 和 3 又能用了", "en": "replacement pod ready"},
+  {"t_us": 3450000, "zh": "Stage 1 和 2 全部完成，Stage 3 的 4 个 task 同时开始", "en": "stage 3 unblocked"},
+  {"t_us": 4600000, "zh": "Stage 3 里 p1 行数最多，最后完成，其他 slot 在等它", "en": "skew: p1 finishes last"},
+  {"t_us": 4950000, "zh": "结果出来，10 行", "en": "10 rows returned"}
+ ],
+ "result": {"columns": ["l_orderkey", "revenue", "o_orderdate", "o_shippriority"], "rows": [[223140, "355369.0698", "1995-03-14", 0], [584291, "354494.7318", "1995-02-21", 0], [405063, "353125.4577", "1995-03-03", 0], [573861, "351238.2770", "1995-03-09", 0], [554757, "349181.7426", "1995-03-14", 0], [506021, "321075.5810", "1995-03-10", 0], [121604, "318576.4154", "1995-03-07", 0], [108514, "314967.0754", "1995-02-20", 0], [462502, "312604.5420", "1995-03-08", 0], [178727, "309728.9306", "1995-02-25", 0]], "reference": "DuckDB", "matches": true}
+}
+</script>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const has=v=>v!=null&&v!==''&&Number.isFinite(+v);
+const n=(v,d=0)=>has(v)?(+v).toLocaleString('en-US',{maximumFractionDigits:d}):'—';
+const ms=us=>n(us/1000)+' ms', mb=b=>n(b/1048576)+' MB', arr=v=>Array.isArray(v)?v:[];
+const q=(e,a)=>has(e)&&has(a)?Math.max(Math.max(e,1)/Math.max(a,1),Math.max(a,1)/Math.max(e,1)):null;
+const qt=v=>v==null?'—':v.toFixed(1)+' 倍';
+const day=d=>new Date(Math.round(d)*864e5).toISOString().slice(0,10);
+const pct=(a,b)=>Math.max(0,Math.min(100,b?a/b*100:0));
+const SAMPLE=JSON.parse($('#sample').textContent);
+let T=SAMPLE, own=false, cur='plan', at=null;
+const S={hist:0,x:null,rows:'actual',cost:'full',cand:0,all:false,node:null};
+
+/* ---------- connected diagram: boxes at (c,r), arrows between them ---------- */
+function graph(svg,N,E,o){
+  const W=svg.clientWidth||600, cw=W/o.cols, gx=Math.min(o.gap??96,cw*(W<620?.16:.28)), bw=cw-gx, bh=o.h, rh=bh+(o.vgap??44);
+  const H=o.rows*rh-(o.vgap??44)+8, P={};
+  for(const v of N) P[v.id]={x:v.c*cw+gx/2,y:v.r*rh+4,cx:v.c*cw+cw/2,cy:v.r*rh+4+bh/2};
+  let e='';
+  for(const k of E){
+    const a=P[k.from],b=P[k.to]; if(!a||!b) continue;
+    let d,lx,ly,an='middle';
+    if(k.up){const y=b.y+bh+(rh-bh)/2; d=`M${a.cx} ${a.y}V${y}H${b.cx-bw/4}V${b.y+bh+7}`; lx=(a.cx+b.cx-bw/4)/2; ly=y-6}
+    else if(!o.down&&a.x!==b.x){const s=b.cx>a.cx?1:-1,x1=a.cx+s*bw/2,x2=b.cx-s*(bw/2+7),m=(x1+x2)/2; d=a.cy===b.cy?`M${x1} ${a.cy}H${x2}`:`M${x1} ${a.cy}C${m} ${a.cy} ${m} ${b.cy} ${x2} ${b.cy}`; lx=m; ly=Math.min(a.cy,b.cy)+Math.abs(a.cy-b.cy)/2-8; if(W<620)lx=null}
+    else{const s=b.cy>a.cy?1:-1,y1=a.cy+s*bh/2,y2=b.cy-s*(bh/2+7),m=(y1+y2)/2; d=a.cx===b.cx?`M${a.cx} ${y1}V${y2}`:`M${a.cx} ${y1}C${a.cx} ${m} ${b.cx} ${m} ${b.cx} ${y2}`; lx=(a.cx+b.cx)/2+8; ly=m+5; an='start'}
+    const col=k.on?'var(--gB)':'var(--xB)';
+    e+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${k.w||(k.on?3:1.6)}" ${k.dash?'stroke-dasharray="5 5"':''} marker-end="url(#${svg.id}${k.on?'b':'a'})"/>`;
+    if(k.label&&lx!=null) e+=`<text x="${lx}" y="${ly}" text-anchor="${an}" class="t2" style="paint-order:stroke;stroke:var(--bg);stroke-width:5">${esc(k.label)}</text>`;
+  }
+  const C={g:['--gF','--gB'],y:['--yF','--yB'],x:['--xF','--xB'],w:['--bg','--line']};
+  const b=N.map(v=>{const p=P[v.id],[f,s]=C[v.k||'w'],L=v.t.filter(Boolean),lh=21,y0=p.cy-(L.length-1)*lh/2+5;
+    return `<g ${v.go?`class="nd" tabindex="0" role="button" aria-pressed="${!!v.sel}" data-id="${esc(v.id)}"`:''} aria-label="${esc(L.map(l=>l[0]).join('，'))}"><title>${esc(v.tip||L.map(l=>l[0]).join(' · '))}</title><rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="14" fill="var(${f})" stroke="var(${s})" stroke-width="${v.sel?3.5:1.5}" ${v.dash?'stroke-dasharray="6 5"':''}/>`+
+    L.map((l,i)=>`<text x="${p.cx}" y="${y0+i*lh}" text-anchor="middle" class="${l[1]}" data-w="${bw-10}">${esc(l[0])}</text>`).join('')+'</g>'}).join('');
+  const mk=(i,c)=>`<marker id="${svg.id}${i}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="${o.mk||8}" markerHeight="${o.mk||8}" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(${c})"/></marker>`;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.style.height=H+'px';
+  svg.innerHTML=`<defs>${mk('a','--xB')}${mk('b','--gB')}</defs>${e}${b}`;
+  for(const t of $$('text[data-w]',svg)){const l=t.getComputedTextLength(),w=+t.dataset.w; if(l>w) t.setAttribute('textLength',w),t.setAttribute('lengthAdjust','spacingAndGlyphs')}
+  for(const g of $$('.nd',svg)){const f=()=>o.pick(g.dataset.id); g.onclick=f; g.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();f()}}}
+}
+
+/* ---------- facts taken from the trace ---------- */
+const PLUMB=/^(Projection|Repartition|Coalesce|SortPreservingMerge|CooperativeExec)/;
+const ends=()=>Math.max(1,...arr(T.tasks).map(t=>+t.end_us||0),...arr(T.memory).map(m=>+m.t_us||0));
+const est=()=>arr(T.statistics?.estimates);
+const worst=()=>arr(T.plan).filter(p=>!PLUMB.test(p.op)&&!/^Sort/.test(p.op)).map(p=>({p,q:q(p.est_rows,p.actual_rows)})).filter(z=>z.q!=null).sort((a,b)=>b.q-a.q)[0];
+const OP=[[/^DataSource|Parquet|Scan/,'扫描 Scan','从 Parquet 读出这张表需要的列。'],[/^Filter/,'过滤 Filter','只留下满足条件的行。估算在这里第一次可能出错。'],[/HashJoin/,'Hash join','行少的一边建 hash table（build），另一边逐行去查（probe）。'],[/^Aggregate/,'聚合 Aggregate','按 key 分组求和。Partial 先在每个 partition 里算，Final 再合并。'],[/^Sort(?!Pres)/,'排序 TopK','只保留最大的几行。每个 partition 各留一份，所以实际行数可以比 LIMIT 多。'],[/^Repartition/,'重分区 Repartition','按 key 的 hash 把行分到各个 partition。'],[/^Coalesce/,'合并分区 Coalesce','把几个 partition 并成一个。'],[/^SortPres/,'合并有序流 Merge','把几个有序的 partition 合成一个。'],[/^Projection/,'选列 Projection','只改列，不改行数。']];
+const opn=o=>OP.find(z=>z[0].test(o))||[0,o,''];
+const cost=(c,w)=>arr(c.steps).map(s=>{const g=z=>+(z?.[S.rows]??z?.actual??z?.est??0); return {b:g(s.build_rows)*w[0],p:g(s.probe_rows)*w[1],o:g(s.output_rows)*w[2],rb:g(s.build_rows),rp:g(s.probe_rows),ro:g(s.output_rows),s}});
+const tot=k=>k.reduce((a,z)=>a+z.b+z.p+z.o,0);
+const W8=()=>S.cost==='full'?[2,1,1]:[0,0,1];
+const best=()=>{const l=arr(T.join_candidates).map((c,i)=>[tot(cost(c,W8())),i]).sort((a,b)=>a[0]-b[0]); return l.length?l[0][1]:-1};
+const nm=t=>arr(t).join(' + ');
+
+/* ---------- the nine boxes ---------- */
+const V={
+sql:{zh:'SQL',en:'the query',c:0,r:0,ok:()=>!!T.sql,num:()=>(String(T.sql).match(/\bAND\b|\bWHERE\b/gi)||[]).length+' 个条件',
+  when:'第 2 周',file:'src/observability/metrics.rs',field:'sql',
+  how:['在 <code>create_physical_plan()</code> 之前，把 SQL 原文存进 trace。','再加一个 <code>query_id</code>，以后同时跑两条查询时分得开。'],
+  json:'"query_id": 1,\n"sql": "SELECT ..."',
+  draw(el){el.innerHTML=`<p class="say">一条查询从这里开始。引擎先要回答：每个条件会剩下多少行？</p><pre><code>${esc(T.sql)}</code></pre>`}},
+statistics:{zh:'统计信息',en:'Statistics',c:1,r:0,ok:()=>arr(T.statistics?.columns).length+est().length>0,num:()=>arr(T.statistics?.columns).length+' 列',
+  when:'第 2 周',file:'src/query/planning.rs',field:'statistics',
+  how:['对每个 filter 节点调用 <code>StatisticsContext::new().compute(...)</code>，拿到估算行数。','跑完以后用 <code>node.metrics()</code> 的 <code>output_rows()</code> 拿到实际行数。','两个数写在同一行，再加一句你认为的原因。','先手算 q-error：大的除以小的。30,000 和 96,407 应当得到 3.2。'],
+  json:'"statistics": {\n  "columns":   [{"table":"orders","column":"o_orderdate","rows":150000,\n                 "min":"1992-01-01","max":"1998-08-02","distinct":2406,"nulls":0}],\n  "estimates": [{"expr":"o_totalprice > 100000","table":"orders","method":"默认 20%",\n                 "est_rows":30000,"actual_rows":96407,"why":"没有用到分布"}]\n}',
+  draw(el){
+    const L=est(),C=arr(T.statistics?.columns),bad=L.filter(e=>q(e.est_rows,e.actual_rows)>3).length;
+    el.innerHTML=(L.length?`<p class="say">${bad?`${L.length} 个估算里有 ${bad} 个差了 3 倍以上。只看 min/max 或默认比例，遇到不均匀的列和相关的列就会错。`:'这些估算都在 3 倍以内。'}</p>`+L.map(e=>{const m=Math.max(+e.est_rows||0,+e.actual_rows||0),v=q(e.est_rows,e.actual_rows);return `<div class="est"><b>${esc(e.expr)}</b> <span class="tag ${v>3?'y':'g'}">${v>3?'差 ':'准，'}${qt(v)}</span>
+      <div class="bar"><span>估算 Est.</span><i style="width:${pct(e.est_rows,m)}%;background:var(--dim)"></i><span>${n(e.est_rows)}</span></div>
+      <div class="bar"><span>实际 Actual</span><i style="width:${pct(e.actual_rows,m)}%;background:var(--s3)"></i><span>${n(e.actual_rows)}</span></div>
+      <p class="sm mute">${e.method?'方法：'+esc(e.method)+'。':''}${esc(e.why||'')}${e.in_query===false?' （单独测的练习条件，不在这条 SQL 里）':''}</p></div>`}).join(''):'')+
+    (C.length?`<h3>每列的统计信息 Column statistics</h3><div class="scroll"><table class="nw"><tr><th>列</th><th class="num">行数 rows</th><th>最小 min</th><th>最大 max</th><th class="num">不同值 distinct</th><th class="num">空值 nulls</th></tr>${C.map(c=>`<tr><td><b>${esc(c.column)}</b></td><td class="num">${n(c.rows)}</td><td>${esc(c.min)}</td><td>${esc(c.max)}</td><td class="num">${n(c.distinct)}</td><td class="num">${n(c.nulls)}</td></tr>`).join('')}</table></div>`:'')}},
+histograms:{zh:'直方图',en:'Histogram',c:2,r:0,ok:()=>arr(T.histograms).length>0,num:()=>(arr(T.histograms[0]?.bounds).length-1)+' 个桶',
+  when:'第 7 周',file:'src/query/planning.rs',field:'histograms',
+  how:['取一列，用 Arrow 的 <code>compute::sort</code> 排好序。','取第 0、1/20、2/20 … 最后一行的值，得到 21 个边界。','写 <code>rows_greater_than(x)</code>：整桶直接数，x 所在的桶按比例算一部分。','拿这一页的手算核对：o_totalprice &gt; 100,000 应当得到约 96,432。'],
+  json:'"histograms": [{\n  "table":"orders", "column":"o_totalprice", "type":"number", "rows":150000,\n  "bounds":[833.4, 21077.09, ..., 479129.21],\n  "probes":[{"op":">","value":100000,"actual_rows":96407}]\n}]',
+  draw(el){
+    const L=arr(T.histograms); S.hist=Math.min(S.hist,L.length-1); const h=L[S.hist],b=arr(h.bounds).map(Number),k=b.length-1,pr=arr(h.probes);
+    if(k<1) throw Error('bounds 至少要有 2 个值');
+    const lt=(pr[0]?.op||'>').startsWith('<'),lo=b[0],hi=b[k],fm=v=>h.type==='date'?day(v):n(v);
+    if(S.x==null||S.x<lo||S.x>hi) S.x=+(pr[0]?.value??(lo+hi)/2);
+    el.innerHTML=`<p class="say">每个桶装一样多的行。桶越窄、越高，说明数据在那里越密。拖动竖线，看估算怎么变。</p>
+      <div class="row" id="hc">${L.map((z,i)=>`<button data-i="${i}" aria-pressed="${i===S.hist}">${esc(z.column)}</button>`).join('')}</div>
+      <svg id="hs" style="height:240px;margin-top:14px" role="img" aria-label="${esc(h.column)} 的等深 histogram"></svg>
+      <label for="hx" class="sm mute">条件的值 threshold</label><input type="range" id="hx" min="${lo}" max="${hi}" step="${h.type==='date'?1:(hi-lo)/2000}" value="${S.x}">
+      <div class="row">${pr.map(p=>`<button data-x="${esc(p.value)}">${esc(p.op)} ${esc(fm(p.value))}</button>`).join('')}</div><div id="hr"></div>`;
+    const calc=()=>{
+      const x=S.x; let i=b.findIndex((v,j)=>j<k&&x>=v&&x<b[j+1]); if(i<0)i=k-1;
+      const w=b[i+1]-b[i],f=w?(lt?x-b[i]:b[i+1]-x)/w:0,full=lt?i:k-1-i,N=+h.rows,H=(full+f)/k*N,U=(lt?x-lo:hi-x)/(hi-lo||1)*N,p=pr.find(z=>Math.abs(z.value-x)<1e-9),A=p?+p.actual_rows:null,m=Math.max(H,U,A||0);
+      const wd=$('#hs').clientWidth||600,ht=240,pb=26,pt=22,X=v=>(v-lo)/(hi-lo||1)*wd,mw=(hi-lo)/1000,D=b.slice(0,k).map((v,j)=>1/Math.max(b[j+1]-v,mw)),md=Math.max(...D);
+      let g='';
+      for(let j=0;j<k;j++){const x0=X(b[j]),x1=X(b[j+1]),y=(ht-pb-pt)*D[j]/md,top=ht-pb-y,c=Math.min(Math.max(X(x),x0),x1),R=(a,z,on)=>z-a>.2?`<rect x="${a+.5}" y="${top}" width="${Math.max(z-a-1,.5)}" height="${y}" fill="var(${on?'--s3':'--dim'})"/>`:'';
+        g+=`<g><title>第 ${j+1} 桶：${esc(fm(b[j]))} 到 ${esc(fm(b[j+1]))}，约 ${n(N/k)} 行</title>${R(x0,c,lt)}${R(c,x1,!lt)}</g>`}
+      const tx=X(x),r=tx>wd*.7;
+      $('#hs').setAttribute('viewBox',`0 0 ${wd} ${ht}`);
+      $('#hs').innerHTML=g+`<path d="M0 ${ht-pb}H${wd}" stroke="var(--xB)"/><path d="M${tx} 6V${ht-pb}" stroke="var(--yB)" stroke-width="2.5"/><text x="${tx+(r?-8:8)}" y="16" text-anchor="${r?'end':'start'}" class="t3" style="paint-order:stroke;stroke:var(--bg);stroke-width:5">${esc(h.column)} ${lt?'&lt;':'&gt;'} ${esc(fm(x))}</text><text x="0" y="${ht-6}" class="t2">${esc(fm(lo))}</text><text x="${wd}" y="${ht-6}" text-anchor="end" class="t2">${esc(fm(hi))}</text>`;
+      const B=(l,v,c)=>`<div class="bar"><span>${l}</span><i style="width:${pct(v,m)}%;background:var(${c})"></i><span>${n(v)}</span></div>`;
+      $('#hr').innerHTML=`<h3>三个答案：会剩多少行？</h3>${B('均匀 Uniform',U,'--dim')}${B('直方图 Hist.',H,'--s1')}${A!=null?B('实际 Actual',A,'--s3'):'<p class="sm mute">这个值没有实际行数。点上面的按钮，看测过的几个值。</p>'}
+        <div class="box"><p><b>手算一次</b>　x 落在第 ${i+1} 桶：${esc(fm(b[i]))} 到 ${esc(fm(b[i+1]))}。</p><p>${lt?'左':'右'}边整桶 ${full} 个，桶内比例 ${f.toFixed(3)}。</p><p>(${full} + ${f.toFixed(3)}) ÷ ${k} × ${n(N)} ≈ <b>${n(H)}</b>${A!=null?`，和实际差 <b>${qt(q(H,A))}</b>。`:'。'}</p>${A!=null&&q(H,A)>3?'<p>差得多，是因为这个桶太宽，桶里的数据并不均匀。试试更多的桶，或者给尾部单独分桶。</p>':''}</div>`;
+    };
+    calc(); $('#hx').oninput=e=>{S.x=+e.target.value;calc()};
+    for(const z of $$('[data-x]',el)) z.onclick=()=>{S.x=+z.dataset.x;$('#hx').value=S.x;calc()};
+    for(const z of $$('#hc button',el)) z.onclick=()=>{S.hist=+z.dataset.i;S.x=null;show()};
+  }},
+join_candidates:{zh:'Join 顺序',en:'Tuning choice',c:2,r:1,ok:()=>arr(T.join_candidates).length>0,num:()=>arr(T.join_candidates).length+' 选 1',
+  when:'第 7 周',file:'src/query/planning.rs',field:'join_candidates',
+  how:['用 bitmask 表示一组表：C = 1，O = 2，L = 4。','从单表开始，每次加一张有 join 条件的表。C 和 L 之间没有条件，跳过。','行少的一边当 build，算 cost，每组只留最便宜的一个。','没选中的也要写进 trace，这样才看得到“为什么不选它”。'],
+  json:'"join_candidates": [{\n  "order":["customer","orders","lineitem"], "chosen":true, "elapsed_ms":9.1,\n  "steps":[{"build":["customer"], "probe":["orders"],\n            "build_rows":{"est":3000,"actual":3111},\n            "probe_rows":{"est":72943,"actual":72678},\n            "output_rows":{"est":14589,"actual":15224}}]\n}]',
+  draw(el){
+    const L=arr(T.join_candidates); S.cand=Math.min(S.cand,L.length-1);
+    const w=W8(),K=L.map(c=>cost(c,w)),mx=Math.max(1,...K.map(tot)),bi=best(),run=L.findIndex(c=>c.chosen),A=K[S.cand],full=S.cost==='full';
+    const seg=(k,o)=>o.map(([v,t])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${S[k]===v}">${t}</button>`).join('');
+    el.innerHTML=`<p class="say">${full?'先 join 哪两张表？cost 最低的是 ':'只数中间结果时，最低的变成 '}<b>${esc(L[bi].order.join(' → '))}</b>${run>=0?(run===bi?'，和引擎选的一样。':'，和引擎选的不一样。cost 公式会改变答案。'):'。'}</p>
+      <div class="row" style="margin-bottom:8px"><span class="sm mute">行数用</span>${seg('rows',[['actual','实际 actual'],['est','估算 estimated']])}</div>
+      <div class="row"><span class="sm mute">cost =</span>${seg('cost',[['full','2 × build + probe + 输出'],['out','只数中间结果']])}</div>
+      <h3>每种顺序的 cost</h3><p><span class="key"><i style="background:var(--s1)"></i>build × 2</span><span class="key"><i style="background:var(--s2)"></i>probe</span><span class="key"><i style="background:var(--s3)"></i>输出 output</span></p>
+      ${L.map((c,i)=>{const s=z=>K[i].reduce((a,y)=>a+y[z],0),I=(z,v)=>s(z)?`<i title="${z==='b'?'build × 2':z==='p'?'probe':'output'} ${n(s(z))}" style="width:${pct(s(z),mx)}%;background:var(${v})"></i>`:'';return `<div class="est"><div class="row" style="justify-content:space-between"><button data-c="${i}" aria-pressed="${i===S.cand}">${esc(c.order.join(' → '))}</button><span>${i===bi?'<span class="tag g">最便宜</span> ':''}${c.chosen?'<span class="tag">引擎选了它</span> ':''}<b>${n(tot(K[i]))}</b>${has(c.elapsed_ms)?` <span class="mute sm">实测 ${n(c.elapsed_ms,1)} ms</span>`:''}</span></div><div class="stack" style="margin-top:8px">${I('b','--s1')}${I('p','--s2')}${I('o','--s3')}</div></div>`}).join('')}
+      <h3>选中的顺序怎么一步步搭起来 Join tree</h3><svg id="js" role="img" aria-label="选中的 join 顺序"></svg><p class="sm mute">绿色箭头是 build，灰色箭头是 probe。</p>
+      <div class="box"><p><b>${esc(L[S.cand].order.join(' → '))}</b></p>${A.map((z,i)=>`<p>第 ${i+1} 个 join：build ${esc(nm(z.s.build))} ${n(z.rb)} 行，probe ${esc(nm(z.s.probe))} ${n(z.rp)} 行，输出 ${n(z.ro)} 行。<br>${full?`2 × ${n(z.rb)} + ${n(z.rp)} + ${n(z.ro)} = <b>${n(z.b+z.p+z.o)}</b>`:`只算输出 = <b>${n(z.o)}</b>`}</p>`).join('')}<p>合计 <b>${n(tot(A))}</b></p></div>`;
+    for(const z of $$('[data-k]',el)) z.onclick=()=>{S[z.dataset.k]=z.dataset.v;show()};
+    for(const z of $$('[data-c]',el)) z.onclick=()=>{S.cand=+z.dataset.c;show()};
+    const key=t=>[...arr(t)].sort().join('+'),st=arr(L[S.cand].steps),N=[],E=[];let lane=0,deep=0;
+    const walk=(set,rows,d,to,l)=>{if(d>50)throw Error('join steps 形成了环');deep=Math.max(deep,d);const s=st.find(z=>key([...z.build,...z.probe])===key(set)),v={id:key(set),d,k:set.length>1?'g':'w',t:[[set.map(x=>set.length>2?String(x)[0].toUpperCase():x).join(' ⋈ '),'t1'],[n(rows?.[S.rows]??rows?.actual)+' 行','t4']]};
+      const kids=s?[walk(s.build,s.build_rows,d+1,v.id,'build'),walk(s.probe,s.probe_rows,d+1,v.id,'probe')]:[];v.r=kids.length?(kids[0]+kids[1])/2:lane++;N.push(v);if(to)E.push({from:v.id,to,label:l,on:l==='build'});return v.r};
+    const last=st.at(-1);if(last){walk([...last.build,...last.probe],last.output_rows,0);N.forEach(v=>v.c=deep-v.d);graph($('#js'),N,E,{cols:deep+1,rows:lane,h:60,vgap:30})}
+  }},
+plan:{zh:'执行计划',en:'Physical plan',c:1,r:1,ok:()=>arr(T.plan).length>0,num:()=>{const w=worst();return w?'最大差 '+qt(w.q):arr(T.plan).length+' 个算子'},
+  when:'第 2 周',file:'src/observability/metrics.rs',field:'plan',
+  how:['<code>create_physical_plan()</code> 拿到计划，先 <code>Arc::clone</code> 一份，再执行。','查询跑完以后，从根节点递归 <code>plan.children()</code>，给每个节点编号，记下 parent。','估算来自 <code>StatisticsContext</code>，实际来自 <code>node.metrics()</code>。','不要用 <code>partition_statistics()</code>：它在 DataFusion 55 已弃用，会返回 Absent。'],
+  json:'"plan": [\n  {"node":0, "parent":null, "op":"SortExec", "detail":"TopK(fetch=10)",\n   "est_rows":10, "actual_rows":27, "cpu_ns":162740, "spills":0},\n  {"node":1, "parent":0, "op":"AggregateExec", "est_rows":14589, "actual_rows":1216}\n]',
+  draw(el){
+    const all=arr(T.plan),by=new Map(all.map(p=>[p.node,p])),keep=S.all?all:all.filter(p=>!PLUMB.test(p.op)),ks=new Set(keep.map(p=>p.node)),w=worst();
+    if(!keep.length) throw Error('plan 是空的');
+    const par=p=>{let x=by.get(p.parent),g=0;while(x&&!ks.has(x.node)&&g++<999)x=by.get(x.parent);return x?.node??null};
+    const kids={};for(const p of keep){const z=par(p);(kids[z]??=[]).push(p)}
+    const pos={};let lane=0,deep=0;const walk=(p,d,g=0)=>{if(g>200)throw Error('plan 的 parent 形成了环');deep=Math.max(deep,d);const c=kids[p.node]||[];c.forEach(z=>walk(z,d+1,g+1));pos[p.node]={d,l:c.length?c.reduce((a,z)=>a+pos[z.node].l,0)/c.length:lane++}};
+    (kids[null]||[]).forEach(p=>walk(p,0));
+    if(S.node==null||!ks.has(S.node)) S.node=w&&ks.has(w.p.node)?w.p.node:keep[0].node;
+    const s=by.get(S.node),v=q(s.est_rows,s.actual_rows);
+    el.innerHTML=`<p class="say">${w?(w.q>3?`估得最偏的是 <b>${esc(opn(w.p.op)[1])}</b>：估 ${n(w.p.est_rows)} 行，实际 ${n(w.p.actual_rows)} 行，差 ${qt(w.q)}。`:'每一步的估算都在 3 倍以内。'):'这份 trace 还没有估算和实际行数。'}</p>
+      <div class="row" style="margin-bottom:14px"><button id="pa" aria-pressed="${S.all}">显示全部 ${all.length} 个算子</button><span class="sm mute">箭头是数据流动的方向，越粗行越多。黄色：差 3 倍以上。</span></div>
+      <svg id="ps" role="group" aria-label="执行计划，点算子看细节"></svg>
+      <div class="box"><p><b>${esc(opn(s.op)[1])}</b>　<code>${esc(s.op)}</code>　<span class="mute">${esc(s.detail||'')}</span></p><p>${opn(s.op)[2]}</p><p>估算 <b>${n(s.est_rows)}</b> 行，实际 <b>${n(s.actual_rows)}</b> 行，差 <b>${qt(v)}</b>。${has(s.cpu_ns)?`CPU 时间 ${n(s.cpu_ns/1e6,2)} ms。`:''}${s.spills?`spill ${n(s.spills)} 次。`:''}</p></div>`;
+    $('#pa').onclick=()=>{S.all=!S.all;show()};
+    const wide=!S.all&&($('#ps').clientWidth||600)>=860,D=deep+1,lg=r=>1.2+Math.max(0,Math.log10(Math.max(1,r||1))-1)*.7;
+    const N=keep.filter(p=>pos[p.node]).map(p=>{const z=pos[p.node],e=q(p.est_rows,p.actual_rows);return{id:p.node,go:1,sel:p.node===S.node,c:wide?deep-z.d:z.l,r:wide?z.l:deep-z.d,k:e>3?'y':e==null?'x':'g',tip:p.op+' '+(p.detail||''),
+      t:[[opn(p.op)[1].replace(/ .*/,m=>/^Hash/.test(opn(p.op)[1])?m:'')+(/^DataSource/.test(p.op)?' '+(p.detail||''):''),'t1'],['估 '+n(p.est_rows),'t2'],['实 '+n(p.actual_rows),'t3']]}});
+    graph($('#ps'),N,keep.filter(p=>par(p)!=null).map(p=>({from:p.node,to:par(p),w:lg(p.actual_rows)})),{cols:wide?D:Math.max(1,lane),rows:wide?lane:D,h:76,vgap:wide?18:26,gap:wide?30:24,down:!wide,mk:12,pick:i=>{S.node=by.has(+i)?+i:i;show()}});
+  }},
+tasks:{zh:'Tasks',en:'Stages & slots',c:1,r:2,ok:()=>arr(T.tasks).length>0,num:()=>{const t=arr(T.tasks),r=t.filter(z=>z.attempt>0).length;return t.length+' 个'+(r?`，重试 ${r}`:'')},
+  when:'第 2 周',file:'src/observability/events.rs',field:'tasks + stages',
+  how:['查询开始时记一个 <code>Instant</code>，所有时间都用它的 <code>elapsed().as_micros()</code>。','worker 开始一个 task 时发一条消息，结束时再发一条。每个 task 用自己的计时，不要共用。','只有 coordinator 写 trace，worker 只发消息，这样不需要锁。','第 2 周先不写 <code>stages</code>，只有一个 stage 0。第 4 周做完 16_stage_dag 再加。'],
+  json:'"stages": [{"stage":3, "name":"join + aggregate", "depends_on":[1,2]}],\n"tasks": [{"stage":0, "partition":3, "attempt":0, "slot":1, "pid":4242,\n           "start_us":120, "end_us":5310, "rows":75000, "status":"accepted"}]',
+  draw(el){timeview(el,'一行是一个 slot，一块是一个 task。Stage 要等它依赖的 stage 全部做完。',(b,t)=>{
+    const K=arr(T.tasks),ss=[...new Set(K.map(k=>k.slot))].sort((a,z)=>a-z),St=arr(T.stages);
+    b.innerHTML=(St.length?'<h3>Stage 的先后 Stage DAG</h3><svg id="ds" role="img" aria-label="stage 依赖图"></svg>':'')+'<h3>每个 slot 在做什么 Task timeline</h3><svg id="ts" role="img" aria-label="task 时间线"></svg><p class="sm mute">绿色：已完成。黄色：正在跑。虚线：丢失，会重跑。灰线：还没开始。S1·p2 是 stage 1 的 partition 2，a1 是第二次尝试。</p>'+taskTable(K);
+    if(St.length){const m=new Map(St.map(s=>[s.stage,s])),dep=(i,g=0)=>g>50?0:Math.max(-1,...arr(m.get(i)?.depends_on).map(z=>dep(z,g+1)))+1,cnt={},need=s=>{const u=St.filter(z=>arr(z.depends_on).includes(s.stage)).map(z=>dep(z.stage));return u.length?Math.min(...u)-1:dep(s.stage)},N=St.map(s=>{const c=need(s);cnt[c]=(cnt[c]||0)+1;return{s,c,i:cnt[c]-1}}),R=Math.max(...Object.values(cnt)),C=Math.max(...N.map(z=>z.c))+1,nw=($('#ds').clientWidth||600)<620;
+      graph($('#ds'),N.map(z=>{const k=K.filter(x=>x.stage===z.s.stage),d=k.filter(x=>x.status==='accepted'&&x.end_us<=t).length,all=new Set(k.map(x=>x.partition)).size,run=k.some(x=>x.start_us<=t&&x.end_us>t);const r=z.i+(R-cnt[z.c])/2;return{id:z.s.stage,c:nw?r:z.c,r:nw?z.c:r,k:all&&d>=all?'g':run||d?'y':'x',t:[['Stage '+z.s.stage,'t1'],[z.s.name||'','t2'],[`${d} / ${all}`,'t3']]}}),St.flatMap(s=>arr(s.depends_on).map(f=>({from:f,to:s.stage}))),{cols:nw?R:C,rows:nw?C:R,h:78,vgap:26,down:nw})}
+    lanes($('#ts'),t,ss.map(s=>['slot '+s,K.filter(k=>k.slot===s)]));
+  })}},
+memory:{zh:'内存',en:'Memory & spill',c:0,r:2,ok:()=>arr(T.memory).length>0,num:()=>'最高 '+mb(Math.max(...T.memory.map(m=>+m.reserved_bytes||0))),
+  when:'第 3 周',file:'src/memory/budget.rs',field:'memory',
+  how:['每次 <code>try_reserve</code> 成功、以及每次 <code>Drop</code> 归还，都发一条事件。','申请失败就 spill，事件里多写一个 <code>spilled_bytes</code>。','查询结束时最后一条必须回到 0。不是 0 就有地方忘了归还。','这是引擎自己的账本，和进程的 RSS 不是同一个数。'],
+  json:'"memory": [{"t_us":1500, "pod":"worker-a", "reserved_bytes":35651584,\n            "limit_bytes":67108864, "spilled_bytes":29360128}]',
+  draw(el){timeview(el,'先申请，再使用。快碰到上限时，引擎把数据写到磁盘，把内存让出来。',(b,t)=>{
+    const M=arr(T.memory),P=[...new Set(M.map(m=>m.pod??'engine'))];
+    b.innerHTML=P.map((p,i)=>`<h3>${esc(p)}</h3><svg id="m${i}" style="height:150px" role="img" aria-label="${esc(p)} 已申请的内存"></svg>`).join('')+'<p class="sm mute">虚线是上限 limit，黄点是 spill。</p>';
+    P.forEach((p,i)=>{const s=$('#m'+i),m=M.filter(z=>(z.pod??'engine')===p).sort((a,z)=>a.t_us-z.t_us),W=s.clientWidth||600,H=150,E=ends(),lim=Math.max(...m.map(z=>+z.limit_bytes||0)),mx=Math.max(lim,...m.map(z=>+z.reserved_bytes||0))*1.12||1,X=v=>v/E*W,Y=v=>H-22-v/mx*(H-34);
+      const path=L=>L.length?`M${X(L[0].t_us)} ${Y(0)}`+L.map((z,j)=>(j?`H${X(z.t_us)}`:'')+`V${Y(z.reserved_bytes)}`).join(''):'';
+      const past=m.filter(z=>z.t_us<=t),now=past.at(-1),nx=now&&m.find(z=>z.t_us>t)?t:now?.t_us;
+      s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+      s.innerHTML=`<path d="${path(m)}" fill="none" stroke="var(--dim)" stroke-width="1.5"/>${now?`<path d="${path(past)}H${X(nx)}V${Y(0)}Z" fill="var(--gF)"/><path d="${path(past)}H${X(nx)}" fill="none" stroke="var(--s3)" stroke-width="2"/>`:''}<path d="M0 ${Y(0)}H${W}" stroke="var(--xB)"/>${lim?`<path d="M0 ${Y(lim)}H${W}" stroke="var(--yB)" stroke-dasharray="6 5"/><text x="${W}" y="${Y(lim)-5}" text-anchor="end" class="t2">上限 ${mb(lim)}</text>`:''}`+
+       m.filter(z=>z.spilled_bytes).map(z=>`<g opacity="${z.t_us<=t?1:.35}"><circle cx="${X(z.t_us)}" cy="${Y(z.reserved_bytes)}" r="6" fill="var(--s2)" stroke="var(--bg)" stroke-width="2"/><text x="${X(z.t_us)+10}" y="${Y(z.reserved_bytes)+5}" class="t4" style="paint-order:stroke;stroke:var(--bg);stroke-width:4">spill ${mb(z.spilled_bytes)}</text></g>`).join('')+
+       `<path d="M${X(t)} 0V${H-22}" stroke="var(--ink)" stroke-width="1.5"/><text x="0" y="${H-5}" class="t2">现在 ${now?mb(now.reserved_bytes):'还没启动'}</text>`});
+  })}},
+pods:{zh:'Kubernetes',en:'Pods',c:2,r:2,ok:()=>arr(T.pods).length>0,num:()=>T.pods.length+' 个 pod',
+  when:'三月',file:'src/observability/events.rs + kubectl',field:'pods',
+  how:['前提是第 6 周做完：两个 worker 进程能用 TCP 和 coordinator 通信。','给 worker 设环境变量 <code>POD_NAME</code>（downward API 的 <code>metadata.name</code>），每个 task 事件都带上它。','每 2 秒运行 <code>kubectl get pods -o json</code>，把状态变化写进 <code>pods[].phases</code>。','<code>kubectl top pods</code> 更新较慢，几秒的查询可能看不到变化。短查询以引擎自己的 trace 为准。'],
+  json:'"pods": [{"name":"worker-b", "role":"worker", "restarts":0,\n          "phases":[{"phase":"Running","start_us":0,"end_us":1900000},\n                    {"phase":"Deleted","start_us":1900000,"end_us":null}],\n          "cpu_m":910, "cpu_limit_m":1000,\n          "memory_bytes":224395264, "memory_limit_bytes":536870912}]',
+  draw(el){timeview(el,'Kubernetes 负责补一个新的 pod。重跑丢掉的 task，是 coordinator 的工作。',(b,t)=>{
+    const P=arr(T.pods),K=arr(T.tasks),ph=p=>arr(p.phases).find(z=>z.start_us<=t&&(z.end_us==null||z.end_us>t))?.phase;
+    const co=P.filter(p=>p.role==='coordinator'),wk=P.filter(p=>p.role!=='coordinator'),R=Math.max(1,co.length);
+    b.innerHTML=`<h3>此刻的集群 Cluster now</h3><svg id="ks" role="img" aria-label="coordinator 和 worker pod 的连接"></svg><h3>每个 pod 上的 task</h3><svg id="kt" role="img" aria-label="每个 pod 的时间线"></svg>
+      <h3>资源和上限 Usage vs limit</h3><p class="sm mute">最后一次 <code>kubectl top pods</code> 的数字。</p>${P.map(p=>`<div class="est"><b>${esc(p.name)}</b> <span class="tag">重启 ${n(p.restarts)} 次</span>${has(p.cpu_m)?`<div class="bar"><span>CPU</span><i style="width:${pct(p.cpu_m,p.cpu_limit_m)}%;background:var(--s1)"></i><span>${n(p.cpu_m)} m</span></div><div class="bar"><span>内存 Mem</span><i style="width:${pct(p.memory_bytes,p.memory_limit_bytes)}%;background:var(--s3)"></i><span>${mb(p.memory_bytes)}</span></div><p class="sm mute">上限：CPU ${n(p.cpu_limit_m)} m，内存 ${mb(p.memory_limit_bytes)}</p>`:'<p class="sm mute">没有用量数据。</p>'}</div>`).join('')}
+      <h3>三月的四个故障实验，看哪里</h3><div class="scroll"><table><tr><th>你做什么</th><th>在 dashboard 上看什么</th></tr><tr><td>删掉一个 worker</td><td>这一页：task 变虚线，新 pod 出现，attempt 变成 1</td></tr><tr><td>引擎预算高于 memory limit</td><td>这一页：状态 OOMKilled，重启次数加 1</td></tr><tr><td>CPU limit 改成 250m</td><td>Tasks：总时间变长。执行计划：CPU 时间基本不变</td></tr><tr><td>删掉 coordinator</td><td>Tasks：重启后只跑没做完的 task</td></tr></table></div>`;
+    const kd=p=>({Running:'g',Pending:'y',OOMKilled:'y'})[ph(p)]||'x',node=(p,c,r)=>{const run=K.filter(k=>k.pod===p.name&&k.start_us<=t&&k.end_us>t).length;return{id:p.name,c,r,k:kd(p),dash:!ph(p)||ph(p)==='Deleted',t:[[p.name,'t1'],[ph(p)||'还没有','t2'],[p.role==='coordinator'?'派发 task':run+' 个 task 在跑','t4']]}};
+    const C=Math.max(wk.length,R);
+    graph($('#ks'),[...co.map((p,i)=>node(p,i+(C-R)/2,0)),...wk.map((p,i)=>node(p,i,1))],co.flatMap(c=>wk.filter(p=>ph(p)==='Running').map(p=>({from:c.name,to:p.name,on:1}))),{cols:C,rows:2,h:78,vgap:46,down:1});
+    lanes($('#kt'),t,P.filter(p=>p.role!=='coordinator').flatMap(p=>{const k=K.filter(z=>z.pod===p.name),s=[...new Set(k.map(z=>z.slot))].sort();return(s.length?s:['—']).map((z,i)=>[i?'':p.name,k.filter(x=>x.slot===z),p.phases])}),1);
+  })}},
+result:{zh:'结果',en:'Result',c:0,r:1,ok:()=>!!T.result,num:()=>arr(T.result.rows).length+' 行'+(T.result.matches===true?'，正确':''),
+  when:'第 2 周',file:'src/execution/result.rs',field:'result',
+  how:['先比对，再计时。把 LearnDB 的结果和 DataFusion 单进程的结果排好序，逐行比较。','相同就写 <code>matches: true</code>。不同时先不要看任何性能数字。','以后做 T6：把实际行数存下来，下次估算先查它。'],
+  json:'"result": {"columns":["l_orderkey","revenue"], "rows":[[223140,"355369.0698"]],\n           "reference":"DataFusion", "matches":true}',
+  draw(el){const r=T.result,L=arr(T.plan).filter(p=>/Join|^Filter/.test(p.op)&&has(p.actual_rows));
+    el.innerHTML=`<p class="say">${r.matches===true?`和 ${esc(r.reference||'参考引擎')} 的结果完全相同。答案对了，时间才有意义。`:r.matches===false?`和 ${esc(r.reference||'参考引擎')} 的结果<b>不一样</b>。先修正确性，不要看时间。`:'还没有和参考结果比对。'}</p>
+    <div class="scroll"><table class="nw"><tr>${arr(r.columns).map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${arr(r.rows).slice(0,50).map(z=>`<tr>${arr(z).map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>
+    ${L.length?`<h3>留给下一次的真实行数 Feedback</h3><p class="sm mute">下次遇到同样的表和条件，先查这里，不用猜。</p><div class="scroll"><table><tr><th>表和条件</th><th class="num">这次估的</th><th class="num">下次用的</th></tr>${L.map(p=>`<tr><td>${esc(p.detail||p.op)}</td><td class="num">${n(p.est_rows)}</td><td class="num"><b>${n(p.actual_rows)}</b></td></tr>`).join('')}</table></div>`:''}`}}
+};
+const ORDER=['sql','statistics','histograms','join_candidates','plan','tasks','pods','memory','result'];
+const EDGES=[['sql','statistics','查哪些列'],['statistics','histograms','怎么分布'],['histograms','join_candidates','估行数'],['join_candidates','plan','选定顺序'],['plan','tasks','切成 task'],['pods','tasks','提供 slot'],['tasks','memory','申请内存'],['memory','result','合并结果'],['result','statistics','真实行数回填',1]];
+
+/* ---------- shared time axis for tasks, memory and pods ---------- */
+function timeview(el,say,body){
+  const E=ends(),ev=arr(T.events).filter(e=>has(e.t_us)).sort((a,b)=>a.t_us-b.t_us); at=Math.min(at??ev[Math.floor(ev.length/2)]?.t_us??E,E);
+  el.innerHTML=`<p class="say">${say}</p><div class="row">${ev.length?'<button id="eb">← 上一件事</button><button id="ef">下一件事 →</button>':''}<b id="tt" style="font-variant-numeric:tabular-nums"></b></div><label for="tr" class="sm mute">时间 time</label><input type="range" id="tr" min="0" max="${E}" step="${Math.max(1,Math.round(E/1000))}"><div class="now box" id="tn"></div><div id="tb"></div>`;
+  const go=()=>{const e=ev.filter(z=>z.t_us<=at).at(-1);$('#tr').value=at;$('#tt').textContent=ms(at)+' / '+ms(E);$('#tn').hidden=!ev.length;$('#tn').innerHTML=e?`<b>${ms(e.t_us)}</b>　${esc(e.zh||e.text)}`:'查询还没开始。';if(ev.length){$('#eb').disabled=!ev.some(z=>z.t_us<at);$('#ef').disabled=!ev.some(z=>z.t_us>at)}body($('#tb'),at)};
+  $('#tr').oninput=e=>{at=+e.target.value;go()};
+  if(ev.length){$('#eb').onclick=()=>{at=ev.filter(z=>z.t_us<at).at(-1).t_us;go()};$('#ef').onclick=()=>{at=ev.find(z=>z.t_us>at).t_us;go()}}
+  go();
+}
+function lanes(svg,t,L,pod){
+  const W=svg.clientWidth||600,lw=pod?82:52,rh=36,E=ends(),X=v=>lw+v/E*(W-lw),H=L.length*rh+24;let g='';
+  L.forEach(([name,K,ph],i)=>{const y=i*rh;g+=`<text x="0" y="${y+21}" class="t4">${esc(name)}</text>`;
+    if(ph)for(const p of arr(ph)){const e=p.end_us??E;if(p.phase!=='Deleted')g+=`<rect x="${X(p.start_us)}" y="${y+1}" width="${Math.max(0,X(e)-X(p.start_us))}" height="${rh-4}" rx="6" fill="var(${p.phase==='Pending'?'--yF':'--soft'})"/>${p.phase==='Pending'&&name?`<text x="${X(p.start_us)+6}" y="${y+21}" class="t2">Pending</text>`:''}`}
+    for(const k of K){const x=X(k.start_us),w=Math.max(3,X(k.end_us)-x-2),st=k.start_us>t?0:k.end_us>t?1:k.status==='accepted'?2:3,c=[['none','--dim'],['--yF','--yB'],['--gF','--gB'],['--xF','--xB']][st];let l=`S${k.stage}·p${k.partition}${k.attempt?' a'+k.attempt:''}`;
+      g+=`<g><title>${esc(l)}：${ms(k.start_us)} 到 ${ms(k.end_us)}，${n(k.rows)} 行，${esc(k.status)}</title><rect x="${x}" y="${y+4}" width="${w}" height="${rh-10}" rx="6" fill="${c[0]==='none'?'var(--bg)':`var(${c[0]})`}" stroke="var(${c[1]})" stroke-width="1.5" ${st===3?'stroke-dasharray="4 3"':''}/>${w>l.length*7.4+4||(w>19&&(l='p'+k.partition))?`<text x="${x+w/2}" y="${y+21}" text-anchor="middle" class="t4" ${st?'':'style="opacity:.6"'}>${esc(l)}</text>`:''}</g>`}});
+  g+=`<path d="M${X(t)} 0V${H-22}" stroke="var(--ink)" stroke-width="1.5"/><text x="${lw}" y="${H-4}" class="t2">0</text><text x="${W}" y="${H-4}" text-anchor="end" class="t2">${ms(E)}</text>`;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';svg.innerHTML=g;
+}
+const taskTable=K=>`<details><summary>所有 task 的表格</summary><div class="scroll"><table><tr><th>task</th><th>slot</th><th>pod / pid</th><th class="num">开始</th><th class="num">用时</th><th class="num">行数</th><th>状态</th></tr>${K.map(k=>`<tr><td>S${esc(k.stage)}·p${esc(k.partition)} a${esc(k.attempt??0)}</td><td>${esc(k.slot)}</td><td>${esc(k.pod??k.pid)}</td><td class="num">${ms(k.start_us)}</td><td class="num">${ms(k.end_us-k.start_us)}</td><td class="num">${n(k.rows)}</td><td>${esc(k.status)}</td></tr>`).join('')}</table></div></details>`;
+
+/* ---------- page ---------- */
+const ok=k=>{try{return !!V[k].ok()}catch{return false}},num=k=>{try{return V[k].num()}catch{return '字段不完整'}};
+const kind=k=>!ok(k)?['还没有数据',V[k].when+'点亮']:own?['你的数据','']:T.meta?.provenance?.[k]==='measured'?['示例','实测数字']:['示例','模拟数字'];
+function map(){
+  graph($('#map'),ORDER.map(k=>{const v=V[k],o=ok(k),s=kind(k);return{id:k,c:v.c,r:v.r,go:1,sel:k===cur,k:o?'g':'x',dash:!o,t:[[v.zh,'t1'],[v.en,'t2'],o?[num(k),'t3']:[s[0],'t3'],[o?s.filter(Boolean).join('·'):s[1],'t2']]}}),
+    EDGES.map(([from,to,label,up])=>({from,to,label,up,dash:up})),{cols:3,rows:3,h:100,vgap:48,pick:k=>{pick(k,1)}});
+}
+function pick(k,scroll){cur=k;map();show();if(scroll)$('#view').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+function show(){
+  const v=V[cur],i=ORDER.indexOf(cur),o=ok(cur),s=kind(cur),op=$('#how')?.open;
+  $('#view').innerHTML=`<div class="head"><h2>${v.zh} <span class="mute" style="font-weight:500">${v.zh===v.en?'':v.en}</span> <span class="tag ${o?own||s[1]==='实测数字'?'g':'y':''}">${s.filter(Boolean).join('·')}</span></h2><div class="row"><button id="pv" ${i?'':'disabled'}>← 上一步</button><button id="nx" ${i<8?'':'disabled'}>下一步 →</button></div></div><div id="body"></div>
+    <details id="how" ${op||!o?'open':''}><summary>怎么让这一格显示你自己的数据</summary><p>${esc(v.when)}做。代码写在 <code>${esc(v.file)}</code>，trace.json 里的字段是 <code>${esc(v.field)}</code>。</p><ol>${v.how.map(h=>`<li>${h}</li>`).join('')}</ol><p>写出来的 JSON 长这样：</p><pre><code>${esc(v.json)}</code></pre></details>`;
+  $('#pv').onclick=()=>pick(ORDER[i-1]);$('#nx').onclick=()=>pick(ORDER[i+1]);
+  if(!o){$('#body').innerHTML=`<p class="say">还没有数据。${esc(v.when)}写出 <code>${esc(v.field)}</code> 以后，这里就会亮起来。</p>`;return}
+  try{v.draw($('#body'))}catch(e){$('#body').innerHTML=`<p class="say">读到了 <code>${esc(v.field)}</code>，但格式不完整：${esc(e.message)}</p><p>对照下面的 JSON 检查字段名。</p>`}
+}
+function all(){
+  const w=worst(),lit=ORDER.filter(ok).length;
+  $('#lead').textContent='一条查询从 SQL 走到结果，九格连在一起。点任意一格看细节。';
+  $('#src').className='src'+(own?' own':'');
+  $('#src').innerHTML=`<p>${own?`<b>这是你的 trace</b>　九格里亮了 ${lit} 格。`:`<b>示例数据 Sample data</b>　TPC-H Q3，SF0.1。行数、计划和 histogram 是用 DataFusion 55 和 DuckDB 实测的。Tasks、内存和 pod 是模拟的，时间放慢到约 5 秒，好看清一次故障。`}</p><div class="row"><label class="btn" for="file">打开我的 trace.json</label><input type="file" id="file" accept=".json,application/json"><button id="pt">粘贴 JSON</button>${own?'<button id="bk">回到示例</button>':''}</div>`;
+  $('#file').onchange=async e=>{const f=e.target.files[0];if(f)load(await f.text())};
+  $('#pt').onclick=()=>{$('#paste').hidden=!$('#paste').hidden;if(!$('#paste').hidden)$('#ptxt').focus()};
+  if(own)$('#bk').onclick=()=>{T=SAMPLE;own=false;reset()};
+  map();show();
+}
+function reset(){at=null;Object.assign(S,{hist:0,x:null,cand:0,node:null});$('#err').textContent='';all()}
+function load(txt,quiet){
+  let o;try{o=JSON.parse(txt)}catch(e){$('#err').textContent='这不是完整的 JSON：'+e.message;return}
+  if(!o||typeof o!=='object'||Array.isArray(o)){$('#err').textContent='trace.json 最外层应当是一个 { } 对象。';return}
+  T=o;own=!o.meta?.sample;$('#paste').hidden=true;
+  if(quiet){$('#err').textContent='';all();return}
+  if(!ok(cur))cur=ORDER.find(ok)||'plan';reset();
+  if(!ORDER.some(ok))$('#err').textContent='读到了文件，但没有认出任何字段。对照每一格下面的 JSON 检查字段名。';
+}
+$('#pgo').onclick=()=>load($('#ptxt').value);
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)load(await f.text())});
+all();document.fonts?.ready.then(()=>map());
+let lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth!==lastW){lastW=innerWidth;map();show()}});
+/* Served from the repo: dashboard.html?trace=../results/trace.json re-reads the file every 2 seconds. */
+const url=new URLSearchParams(location.search).get('trace');
+if(url&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){let last='';const tick=async()=>{try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.text();if(s!==last){load(s,last!=='');last=s}}catch(e){$('#err').textContent='读不到 '+url+'：'+e.message}setTimeout(tick,2000)};tick()}
+}
+</script>
+</body>
+</html>
